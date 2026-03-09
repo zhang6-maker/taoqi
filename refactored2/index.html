@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>陶艺工坊 - 完整版（重构版）</title>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+    <div class="design-app">
+        <div class="control-panel">
+            <div class="panel-header">
+                <div class="app-title">🏺 陶艺工坊</div>
+                <div class="mode-indicator" id="modeIndicator">制作模式</div>
+            </div>
+            
+            <div class="panel-content">
+                <div class="control-section">
+                    <div class="section-title">
+                        <span class="section-icon">🔄</span>
+                        工作模式
+                    </div>
+                    <button class="action-btn primary-btn" id="switchModeBtn">
+                        🔥 切换到烧制模式
+                    </button>
+                </div>
+                
+                <div class="control-section" id="makingTools">
+                    <div class="section-title">
+                        <span class="section-icon">🏺</span>
+                        拉坯工具
+                    </div>
+                    <div class="tool-buttons">
+                        <div class="tool-group">
+                            <button class="tool-btn active" data-tool="finger">
+                                <div class="tool-icon">👆</div>
+                                <div>手指</div>
+                            </button>
+                            <div class="tool-options" data-tool="finger">
+                                <button class="tool-option active" data-mode="sculpt">
+                                    <div class="option-icon">�</div>
+                                    <div>塑形</div>
+                                </button>
+                                <button class="tool-option" data-mode="smooth">
+                                    <div class="option-icon">✨</div>
+                                    <div>平滑</div>
+                                </button>
+                                <div class="tool-option-group">
+                                    <div class="tool-controls sculpt-controls" style="display: none;">
+                                        <div class="control-item">
+                                            <label>塑形作用范围</label>
+                                            <input type="range" class="sculpt-radius-slider" min="0.05" max="0.5" step="0.01" value="0.15">
+                                            <span class="sculpt-radius-value">0.15</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="tool-group">
+                            <button class="tool-btn" data-tool="thumb">
+                                <div class="tool-icon">👍</div>
+                                <div>拇指</div>
+                            </button>
+                            <div class="tool-options" data-tool="thumb">
+                                <button class="tool-option active" data-mode="sculpt">
+                                    <div class="option-icon">🔨</div>
+                                    <div>塑形</div>
+                                </button>
+                                <button class="tool-option" data-mode="smooth">
+                                    <div class="option-icon">✨</div>
+                                    <div>平滑</div>
+                                </button>
+                                <div class="tool-option-group">
+                                    <div class="tool-controls sculpt-controls" style="display: none;">
+                                        <div class="control-item">
+                                            <label>塑形作用范围</label>
+                                            <input type="range" class="sculpt-radius-slider" min="0.05" max="0.5" step="0.01" value="0.15">
+                                            <span class="sculpt-radius-value">0.15</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="tool-option-group">
+                                    <button class="tool-option" data-mode="drill">
+                                        <div class="option-icon">🕳️</div>
+                                        <div>开孔</div>
+                                    </button>
+                                    <div class="tool-controls" id="drillControls" style="display: none;">
+                                        <div class="control-item">
+                                            <label>孔深（值越大越深）</label>
+                                            <input type="range" id="wallHeightSlider" min="0.2" max="0.9" step="0.05" value="0.5">
+                                            <span id="wallHeightValue">0.5</span>
+                                        </div>
+                                        <div class="control-item">
+                                            <label>孔大小（半径）</label>
+                                            <input type="range" id="holeRadiusSlider" min="0.1" max="0.5" step="0.05" value="0.2">
+                                            <span id="holeRadiusValue">0.2</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="tool-option-group">
+                                    <button class="tool-option" data-mode="widen">
+                                        <div class="option-icon">📏</div>
+                                        <div>扩底</div>
+                                    </button>
+                                    <div class="tool-controls" id="widenControls" style="display: none;">
+                                        <div class="control-item">
+                                            <label>底部扩大宽度</label>
+                                            <input type="range" id="innerWidthSlider" min="0" max="0.6" step="0.05" value="0">
+                                            <span id="innerWidthValue">0</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="tool-group">
+                            <button class="tool-btn" data-tool="palm">
+                                <div class="tool-icon">🤚</div>
+                                <div>手掌</div>
+                            </button>
+                            <div class="tool-options" data-tool="palm">
+                                <button class="tool-option active" data-mode="sculpt">
+                                    <div class="option-icon">🔨</div>
+                                    <div>塑形</div>
+                                </button>
+                                <button class="tool-option" data-mode="smooth">
+                                    <div class="option-icon">✨</div>
+                                    <div>平滑</div>
+                                </button>
+                                <div class="tool-option-group">
+                                    <div class="tool-controls sculpt-controls" style="display: none;">
+                                        <div class="control-item">
+                                            <label>塑形作用范围</label>
+                                            <input type="range" class="sculpt-radius-slider" min="0.05" max="0.5" step="0.01" value="0.15">
+                                            <span class="sculpt-radius-value">0.15</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="tool-group">
+                            <button class="tool-btn" data-tool="sponge">
+                                <div class="tool-icon">🧽</div>
+                                <div>海绵</div>
+                            </button>
+                            <div class="tool-options" data-tool="sponge">
+                                <button class="tool-option" data-mode="sculpt">
+                                    <div class="option-icon">🔨</div>
+                                    <div>塑形</div>
+                                </button>
+                                <button class="tool-option active" data-mode="smooth">
+                                    <div class="option-icon">✨</div>
+                                    <div>平滑</div>
+                                </button>
+                                <div class="tool-option-group">
+                                    <div class="tool-controls sculpt-controls" style="display: none;">
+                                        <div class="control-item">
+                                            <label>塑形作用范围</label>
+                                            <input type="range" class="sculpt-radius-slider" min="0.05" max="0.5" step="0.01" value="0.15">
+                                            <span class="sculpt-radius-value">0.15</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="tool-group">
+                            <button class="tool-btn" data-tool="lift">
+                                <div class="tool-icon">🖐️</div>
+                                <div>手掌+手指</div>
+                            </button>
+                            <div class="tool-options" data-tool="lift">
+                                <button class="tool-option" data-mode="lift">
+                                    <div class="option-icon">⬆️</div>
+                                    <div>提拉</div>
+                                </button>
+                                <button class="tool-option" data-mode="cylinder">
+                                    <div class="option-icon">🥤</div>
+                                    <div>直筒</div>
+                                </button>
+                                <button class="tool-option" data-mode="bulge">
+                                    <div class="option-icon">🫃</div>
+                                    <div>鼓腹</div>
+                                </button>
+                                <div class="tool-option-group">
+                                    <div class="tool-controls" id="liftControls" style="display: none;">
+                                        <div class="control-item">
+                                            <label>器壁高度调整</label>
+                                            <input type="range" id="wallHeightAdjustSlider" min="0.7" max="1.3" step="0.02" value="1.0">
+                                            <span id="wallHeightAdjustValue">1.0</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="tool-option-group">
+                                    <div class="tool-controls" id="bulgeControls" style="display: none;">
+                                        <div class="control-item">
+                                            <label>鼓腹位置</label>
+                                            <input type="range" id="bulgePositionSlider" min="0" max="1" step="0.05" value="0.5">
+                                            <span id="bulgePositionValue">0.5</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="control-section" id="wheelControls">
+                    <div class="section-title">
+                        <span class="section-icon">🎡</span>
+                        拉坯机转盘
+                    </div>
+                    <button class="action-btn secondary-btn" id="wheelToggleBtn">
+                        🎡 启动转盘
+                    </button>
+                    
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px;">
+                        <button class="action-btn secondary-btn" id="frontViewBtn">
+                            👁️ 前视图
+                        </button>
+                        <button class="action-btn secondary-btn" id="backViewBtn">
+                            👁️ 后视图
+                        </button>
+                        <button class="action-btn secondary-btn" id="leftViewBtn">
+                            👁️ 左视图
+                        </button>
+                        <button class="action-btn secondary-btn" id="rightViewBtn">
+                            👁️ 右视图
+                        </button>
+                        <button class="action-btn secondary-btn" id="topViewBtn">
+                            👁️ 顶视图
+                        </button>
+                        <button class="action-btn secondary-btn" id="bottomViewBtn">
+                            👁️ 底视图
+                        </button>
+                        <button class="action-btn secondary-btn" id="perspectiveViewBtn" style="grid-column: span 2;">
+                            🔍 透视模式
+                        </button>
+                    </div>
+                    
+                    <div class="slider-group">
+                        <div class="slider-label">
+                            <span>转速</span>
+                            <span class="slider-value" id="wheelSpeedValue">60</span>
+                            <span style="font-size: 12px; color: #666;">RPM</span>
+                        </div>
+                        <input type="range" id="wheelSpeed" class="slider" min="5" max="100" value="60">
+                    </div>
+                    
+                    <div style="margin-top: 15px; padding: 10px; border: 1px solid #ddd; border-radius: 4px; background-color: #f9f9f9;">
+                        <div style="margin-bottom: 8px; font-weight: bold;">🤖 自动拉坯助手</div>
+                        
+                        <div style="margin-bottom: 10px;">
+                            <label style="display: block; margin-bottom: 5px; font-size: 13px; font-weight: bold;">陶器类型：</label>
+                            <select id="potteryType" class="select-control">
+                                <option value="bowl">碗 (Bowl)</option>
+                                <option value="vase">花瓶 (Vase)</option>
+                                <option value="cup">杯子 (Cup)</option>
+                                <option value="mug">马克杯 (Mug)</option>
+                                <option value="plate">盘子 (Plate)</option>
+                                <option value="jar">罐子 (Jar)</option>
+                                <option value="teapot">茶壶 (Teapot)</option>
+                                <option value="pitcher">水壶 (Pitcher)</option>
+                                <option value="tallVase">高花瓶 (Tall Vase)</option>
+                                <option value="deepBowl">深碗 (Deep Bowl)</option>
+                                <option value="widePlate">宽盘 (Wide Plate)</option>
+                                <option value="tallCup">高杯 (Tall Cup)</option>
+                            </select>
+                        </div>
+                        
+                        <div style="margin-bottom: 10px;">
+                            <label style="display: block; margin-bottom: 5px; font-size: 13px; font-weight: bold;">进度：</label>
+                            <div style="width: 100%; height: 20px; background-color: #e0e0e0; border-radius: 3px; overflow: hidden;">
+                                <div id="pullProgress" style="width: 0%; height: 100%; background-color: #4CAF50; transition: width 0.3s;"></div>
+                            </div>
+                            <div style="text-align: center; font-size: 12px; margin-top: 3px;">
+                                <span id="pullProgressText">0%</span>
+                            </div>
+                            <div style="text-align: center; font-size: 11px; margin-top: 2px; color: #666;">
+                                <span id="selectedInfo">选择：碗 (全部位置)</span>
+                            </div>
+                        </div>
+                        
+                        <button class="action-btn secondary-btn" id="autoPullBtn">
+                            🚀 开始自动拉坯
+                        </button>
+                    </div>
+                </div>
+                
+
+                <div class="control-section" id="clayProperties">
+                    <div class="section-title">
+                        <span class="section-icon">🧱</span>
+                        泥料属性
+                    </div>
+                    
+                    <div style="margin-bottom: 15px; padding: 10px; border: 1px solid #ddd; border-radius: 4px; background-color: #f0f9f0;">
+                        <div style="margin-bottom: 10px; font-weight: bold; font-size: 14px; color: #4CAF50;">🎨 原始泥料设置</div>
+                        
+                        <div style="margin-bottom: 12px;">
+                            <label style="display: block; margin-bottom: 6px; font-size: 13px; font-weight: bold;">陶土类型：</label>
+                            <select id="clayType" class="select-control">
+                                <option value="red">🔴 红陶土</option>
+                                <option value="yellow">🟡 黄陶土</option>
+                                <option value="black">⚫ 黑陶土</option>
+                                <option value="white">⚪ 白陶土</option>
+                                <option value="brown">🟤 棕陶土</option>
+                                <option value="gray">🔘 灰陶土</option>
+                                <option value="custom">🎨 自定义颜色</option>
+                            </select>
+                        </div>
+                        
+                        <div id="customColorSection" style="margin-bottom: 12px; display: none;">
+                            <label style="display: block; margin-bottom: 6px; font-size: 13px; font-weight: bold;">自定义颜色：</label>
+                            <input type="color" id="customClayColor" value="#8B4513" style="width: 100%; height: 36px; border: 1px solid #ddd; border-radius: 4px; cursor: pointer;">
+                        </div>
+                        
+                        <div style="margin-bottom: 12px;">
+                            <label style="display: block; margin-bottom: 6px; font-size: 13px; font-weight: bold;">形状：</label>
+                            <select id="originalClayShape" class="select-control">
+                                <option value="sphere">🔵 球体</option>
+                                <option value="cube">🟦 立方体</option>
+                                <option value="cylinder">🟢 圆柱体</option>
+                                <option value="cone">🔺 圆锥体</option>
+                                <option value="torus">🍩 圆环体</option>
+                                <option value="dodecahedron">💠 十二面体</option>
+                                <option value="icosahedron">💠 二十面体</option>
+                                <option value="octahedron">💠 八面体</option>
+                            </select>
+                        </div>
+                        
+                        <div class="slider-group">
+                            <div class="slider-label">
+                                <span>大小</span>
+                                <span class="slider-value" id="originalClaySizeValue">0.9</span>
+                            </div>
+                            <input type="range" id="originalClaySize" class="slider" min="0.3" max="2.0" step="0.1" value="0.9">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-top: 12px;">
+                            <div class="slider-label">
+                                <span>X轴旋转</span>
+                                <span class="slider-value" id="originalClayRotationXValue">0°</span>
+                            </div>
+                            <input type="range" id="originalClayRotationX" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-top: 12px;">
+                            <div class="slider-label">
+                                <span>Y轴旋转</span>
+                                <span class="slider-value" id="originalClayRotationYValue">0°</span>
+                            </div>
+                            <input type="range" id="originalClayRotationY" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-top: 12px;">
+                            <div class="slider-label">
+                                <span>Z轴旋转</span>
+                                <span class="slider-value" id="originalClayRotationZValue">0°</span>
+                            </div>
+                            <input type="range" id="originalClayRotationZ" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                    </div>
+                    
+                    <div class="slider-group">
+                        <div class="slider-label">
+                            <span>湿润度</span>
+                            <span class="slider-value" id="clayWetnessValue">98</span>
+                        </div>
+                        <input type="range" id="clayWetness" class="slider" min="20" max="150" value="98">
+                    </div>
+                    
+                    <div style="margin-top: 15px; padding: 10px; border: 1px solid #ddd; border-radius: 4px; background-color: #f9f9f9;">
+                        <div style="margin-bottom: 10px; font-weight: bold; font-size: 14px;">🎯 添加的泥料、把手、装饰的操作方式</div>
+                        
+                        <div id="selectionIndicator" style="margin-bottom: 10px; padding: 8px; border: 2px solid #ddd; border-radius: 4px; background-color: #f5f5f5; cursor: pointer; transition: all 0.3s;">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <div id="selectionIcon" style="font-size: 20px;">⭕</div>
+                                <div>
+                                    <div id="selectionStatus" style="font-weight: bold; font-size: 13px; color: #999;">未选中任何对象</div>
+                                    <div id="selectionDetail" style="font-size: 11px; color: #999;">点击场景中的泥料或把手进行选择</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div style="display: flex; gap: 10px;">
+                            <button class="action-btn secondary-btn" id="sculptModeBtn" style="flex: 1; background-color: #4CAF50; color: white;">
+                                ✋ 捏造型
+                            </button>
+                            <button class="action-btn secondary-btn" id="dragModeBtn" style="flex: 1;">
+                                ✋ 拖动
+                            </button>
+                            <button class="action-btn secondary-btn" id="rotateModeBtn" style="flex: 1;">
+                                🔄 旋转
+                            </button>
+                        </div>
+                        
+                        <div class="slider-group" style="margin-top: 15px;">
+                            <div class="slider-label">
+                                <span>添加的泥料和把手的大小</span>
+                                <span class="slider-value" id="selectedObjectSizeValue">1.0</span>
+                            </div>
+                            <input type="range" id="selectedObjectSize" class="slider" min="0.2" max="3.0" step="0.1" value="1.0">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-top: 12px;">
+                            <div class="slider-label">
+                                <span>X轴旋转</span>
+                                <span class="slider-value" id="selectedObjectRotationXValue">0°</span>
+                            </div>
+                            <input type="range" id="selectedObjectRotationX" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-top: 12px;">
+                            <div class="slider-label">
+                                <span>Y轴旋转</span>
+                                <span class="slider-value" id="selectedObjectRotationYValue">0°</span>
+                            </div>
+                            <input type="range" id="selectedObjectRotationY" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-top: 12px;">
+                            <div class="slider-label">
+                                <span>Z轴旋转</span>
+                                <span class="slider-value" id="selectedObjectRotationZValue">0°</span>
+                            </div>
+                            <input type="range" id="selectedObjectRotationZ" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                    </div>
+                    
+                    <button class="action-btn secondary-btn" id="resetClayBtn" style="margin-top: 10px;">
+                        🔄 重置泥坯
+                    </button>
+                    
+                    <!-- 泥料添加面板（默认隐藏） -->
+                    <div id="addClayPanel" style="display: none; margin-top: 15px; padding: 15px; border: 2px solid #4CAF50; border-radius: 8px; background-color: #f0f9f0;">
+                        <div style="margin-bottom: 12px; font-weight: bold; font-size: 14px; color: #4CAF50;">📦 选择泥料</div>
+                        
+                        <div style="margin-bottom: 12px; padding: 8px; background-color: #e8f5e9; border-radius: 4px; font-size: 12px; color: #2e7d32;">
+                            👁️ 预览泥料会显示在转盘右侧（固定位置）
+                        </div>
+                        
+                        <div style="margin-bottom: 12px;">
+                            <label style="display: block; margin-bottom: 6px; font-size: 13px; font-weight: bold;">形状：</label>
+                            <select id="newClayShape" class="select-control">
+                                <option value="sphere">🔵 球体</option>
+                                <option value="cube">🟦 立方体</option>
+                                <option value="cylinder">🟢 圆柱体</option>
+                                <option value="cone">🔺 圆锥体</option>
+                                <option value="torus">🍩 圆环体</option>
+                                <option value="dodecahedron">💠 十二面体</option>
+                                <option value="icosahedron">💠 二十面体</option>
+                                <option value="octahedron">💠 八面体</option>
+                            </select>
+                        </div>
+                        
+                        <div class="slider-group" style="margin-bottom: 12px;">
+                            <div class="slider-label">
+                                <span>大小</span>
+                                <span class="slider-value" id="newClaySizeValue">0.5</span>
+                            </div>
+                            <input type="range" id="newClaySize" class="slider" min="0.2" max="1.5" step="0.1" value="0.5">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-bottom: 12px;">
+                            <div class="slider-label">
+                                <span>X轴旋转</span>
+                                <span class="slider-value" id="newClayRotationXValue">0°</span>
+                            </div>
+                            <input type="range" id="newClayRotationX" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-bottom: 12px;">
+                            <div class="slider-label">
+                                <span>Y轴旋转</span>
+                                <span class="slider-value" id="newClayRotationYValue">0°</span>
+                            </div>
+                            <input type="range" id="newClayRotationY" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-bottom: 12px;">
+                            <div class="slider-label">
+                                <span>Z轴旋转</span>
+                                <span class="slider-value" id="newClayRotationZValue">0°</span>
+                            </div>
+                            <input type="range" id="newClayRotationZ" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                        
+                        <div style="display: flex; gap: 10px;">
+                            <button class="action-btn primary-btn" id="confirmAddClayBtn" style="flex: 1;">
+                                ✅ 确认添加
+                            </button>
+                            <button class="action-btn secondary-btn" id="cancelAddClayBtn" style="flex: 1;">
+                                ❌ 取消
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <button class="action-btn primary-btn" id="showAddClayPanelBtn" style="margin-top: 15px; width: 100%;">
+                        ➕ 增加泥料
+                    </button>
+                    
+                    <!-- 把手添加面板（默认隐藏） -->
+                    <div id="addHandlePanel" style="display: none; margin-top: 15px; padding: 15px; border: 2px solid #FF9800; border-radius: 8px; background-color: #fff3e0;">
+                        <div style="margin-bottom: 12px; font-weight: bold; font-size: 14px; color: #FF9800;">🎯 选择把手</div>
+                        
+                        <div style="margin-bottom: 12px; padding: 8px; background-color: #ffe0b2; border-radius: 4px; font-size: 12px; color: #e65100;">
+                            👁️ 预览把手会显示在转盘右侧（固定位置）
+                        </div>
+                        
+                        <div style="margin-bottom: 12px;">
+                            <label style="display: block; margin-bottom: 6px; font-size: 13px; font-weight: bold;">类型：</label>
+                            <select id="handleType" class="select-control">
+                                <option value="ear">👂 耳形把手</option>
+                                <option value="loop">⭕ 环形把手</option>
+                                <option value="curved">🌊 弯曲把手</option>
+                                <option value="straight">📏 直形把手</option>
+                                <option value="knob">🔘 旋钮把手</option>
+                            </select>
+                        </div>
+                        
+                        <div class="slider-group" style="margin-bottom: 12px;">
+                            <div class="slider-label">
+                                <span>大小</span>
+                                <span class="slider-value" id="handleSizeValue">0.3</span>
+                            </div>
+                            <input type="range" id="handleSize" class="slider" min="0.1" max="0.8" step="0.05" value="0.3">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-bottom: 12px;">
+                            <div class="slider-label">
+                                <span>粗细</span>
+                                <span class="slider-value" id="handleThicknessValue">0.05</span>
+                            </div>
+                            <input type="range" id="handleThickness" class="slider" min="0.02" max="0.15" step="0.01" value="0.05">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-bottom: 12px;">
+                            <div class="slider-label">
+                                <span>X轴旋转</span>
+                                <span class="slider-value" id="handleRotationXValue">0°</span>
+                            </div>
+                            <input type="range" id="handleRotationX" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-bottom: 12px;">
+                            <div class="slider-label">
+                                <span>Y轴旋转</span>
+                                <span class="slider-value" id="handleRotationYValue">0°</span>
+                            </div>
+                            <input type="range" id="handleRotationY" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-bottom: 12px;">
+                            <div class="slider-label">
+                                <span>Z轴旋转</span>
+                                <span class="slider-value" id="handleRotationZValue">0°</span>
+                            </div>
+                            <input type="range" id="handleRotationZ" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                        
+                        <div style="display: flex; gap: 10px;">
+                            <button class="action-btn primary-btn" id="confirmAddHandleBtn" style="flex: 1;">
+                                ✅ 确认添加
+                            </button>
+                            <button class="action-btn secondary-btn" id="cancelAddHandleBtn" style="flex: 1;">
+                                ❌ 取消
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <button class="action-btn primary-btn" id="showAddHandlePanelBtn" style="margin-top: 15px; width: 100%;">
+                        🎯 添加把手
+                    </button>
+                    
+                    <!-- 装饰添加面板（默认隐藏） -->
+                    <div id="addDecorationPanel" style="display: none; margin-top: 15px; padding: 15px; border: 2px solid #9C27B0; border-radius: 8px; background-color: #f3e5f5;">
+                        <div style="margin-bottom: 12px; font-weight: bold; font-size: 14px; color: #9C27B0;">🎨 选择装饰</div>
+                        
+                        <div style="margin-bottom: 12px; padding: 8px; background-color: #e1bee7; border-radius: 4px; font-size: 12px; color: #6A1B9A;">
+                            👁️ 预览装饰会显示在转盘右侧（固定位置）
+                        </div>
+                        
+                        <div style="margin-bottom: 12px;">
+                            <label style="display: block; margin-bottom: 6px; font-size: 13px; font-weight: bold;">类型：</label>
+                            <select id="decorationType" class="select-control">
+                                <option value="decorative">🎀 装饰</option>
+                                <option value="flower">🌸 花朵形</option>
+                                <option value="spiral">🌀 螺旋形</option>
+                                <option value="doubleLoop">💫 双环形</option>
+                                <option value="twisted">🔀 扭曲形</option>
+                            </select>
+                        </div>
+                        
+                        <div class="slider-group" style="margin-bottom: 12px;">
+                            <div class="slider-label">
+                                <span>大小</span>
+                                <span class="slider-value" id="decorationSizeValue">0.3</span>
+                            </div>
+                            <input type="range" id="decorationSize" class="slider" min="0.1" max="0.8" step="0.05" value="0.3">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-bottom: 12px;">
+                            <div class="slider-label">
+                                <span>粗细</span>
+                                <span class="slider-value" id="decorationThicknessValue">0.05</span>
+                            </div>
+                            <input type="range" id="decorationThickness" class="slider" min="0.02" max="0.15" step="0.01" value="0.05">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-bottom: 12px;">
+                            <div class="slider-label">
+                                <span>X轴旋转</span>
+                                <span class="slider-value" id="decorationRotationXValue">0°</span>
+                            </div>
+                            <input type="range" id="decorationRotationX" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-bottom: 12px;">
+                            <div class="slider-label">
+                                <span>Y轴旋转</span>
+                                <span class="slider-value" id="decorationRotationYValue">0°</span>
+                            </div>
+                            <input type="range" id="decorationRotationY" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                        
+                        <div class="slider-group" style="margin-bottom: 12px;">
+                            <div class="slider-label">
+                                <span>Z轴旋转</span>
+                                <span class="slider-value" id="decorationRotationZValue">0°</span>
+                            </div>
+                            <input type="range" id="decorationRotationZ" class="slider" min="-180" max="180" step="15" value="0">
+                        </div>
+                        
+                        <div style="display: flex; gap: 10px;">
+                            <button class="action-btn primary-btn" id="confirmAddDecorationBtn" style="flex: 1;">
+                                ✅ 确认添加
+                            </button>
+                            <button class="action-btn secondary-btn" id="cancelAddDecorationBtn" style="flex: 1;">
+                                ❌ 取消
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <button class="action-btn primary-btn" id="showAddDecorationPanelBtn" style="margin-top: 15px; width: 100%;">
+                        🎨 添加装饰
+                    </button>
+                    
+                    <!-- 泥料管理按钮 -->
+                    <div style="display: flex; gap: 10px; margin-top: 10px;">
+                        <button class="action-btn secondary-btn" id="undoLastAddedClayBtn" style="flex: 1;">
+                            ↩️ 撤销
+                        </button>
+                        <button class="action-btn secondary-btn" id="deleteSelectedClayBtn" style="flex: 1;">
+                            🗑️ 删除
+                        </button>
+                    </div>
+                    
+                    <!-- 装饰管理按钮 -->
+                    <div style="display: flex; gap: 10px; margin-top: 10px;">
+                        <button class="action-btn secondary-btn" id="undoLastAddedDecorationBtn" style="flex: 1;">
+                            ↩️ 撤销装饰
+                        </button>
+                        <button class="action-btn secondary-btn" id="deleteSelectedDecorationBtn" style="flex: 1;">
+                            🗑️ 删除装饰
+                        </button>
+                    </div>
+                </div>
+
+                <div class="control-section" id="glazeControls">
+                    <div class="section-title">
+                        <span class="section-icon">🎨</span>
+                        釉色涂抹
+                    </div>
+                    
+                    <div style="margin-bottom: 15px; padding: 10px; border: 1px solid #ddd; border-radius: 4px; background-color: #f9f9f9;">
+                        <div style="margin-bottom: 8px; font-weight: bold; font-size: 14px;">🖌️ 釉色涂抹模式</div>
+                        <button class="action-btn secondary-btn" id="toggleGlazingBtn">
+                            🎨 开启釉色涂抹
+                        </button>
+                    </div>
+                    
+                    <div style="margin-bottom: 15px;">
+                        <label style="display: block; margin-bottom: 8px; font-size: 13px;">釉色预设：</label>
+                        <select id="glazeColor" class="select-control">
+                            <option value="transparent">💎 透明釉</option>
+                            <option value="#ffffff">白色釉</option>
+                            <option value="#7ec384">青瓷釉</option>
+                            <option value="#8B4513">天目釉</option>
+                            <option value="#CD853F">钧瓷釉</option>
+                            <option value="#FF6347">窑变釉</option>
+                            <option value="#4169E1">蓝色釉</option>
+                            <option value="#FFD700">金色釉</option>
+                            <option value="#FF1493">粉色釉</option>
+                            <option value="#00CED1">青色釉</option>
+                            <option value="#FF4500">橙色釉</option>
+                            <option value="#9370DB">紫色釉</option>
+                            <option value="#2E8B57">绿色釉</option>
+                        </select>
+                    </div>
+                    
+                    <div id="brushControls" style="display: none; margin-bottom: 15px; padding: 10px; border: 1px solid #ddd; border-radius: 4px; background-color: #f9f9f9;">
+                        <div style="margin-bottom: 10px; font-weight: bold; font-size: 14px;">🖌️ 画笔设置</div>
+                        
+                        <div class="slider-group">
+                            <div class="slider-label">
+                                <span style="font-size: 13px;">画笔大小</span>
+                                <span class="slider-value" id="brushSizeValue">0.15</span>
+                            </div>
+                            <input type="range" id="brushSize" class="slider" min="0.05" max="0.5" step="0.01" value="0.15">
+                        </div>
+                        
+                        <div class="slider-group">
+                            <div class="slider-label">
+                                <span style="font-size: 13px;">画笔硬度</span>
+                                <span class="slider-value" id="brushHardnessValue">0.5</span>
+                            </div>
+                            <input type="range" id="brushHardness" class="slider" min="0" max="1" step="0.1" value="0.5">
+                        </div>
+                    </div>
+                    
+                    <div class="slider-group">
+                        <div class="slider-label">
+                            <span>釉面光泽</span>
+                            <span class="slider-value" id="glazeGlossValue">80</span>
+                            <span style="font-size: 12px;">%</span>
+                        </div>
+                        <input type="range" id="glazeGloss" class="slider" min="0" max="1" step="0.01" value="0.8">
+                    </div>
+                    
+                    <div class="slider-group">
+                        <div class="slider-label">
+                            <span>釉透明度</span>
+                            <span class="slider-value" id="glazeOpacityValue">50</span>
+                            <span style="font-size: 12px;">%</span>
+                        </div>
+                        <input type="range" id="glazeOpacity" class="slider" min="0" max="1" step="0.05" value="0.5">
+                    </div>
+                    
+                    <div id="glazeTools" style="display: none; margin-top: 15px;">
+                        <button class="action-btn secondary-btn" id="toggleThicknessMapBtn">
+                            📊 显示/隐藏厚度热力图
+                        </button>
+                        <button class="action-btn secondary-btn" id="undoGlazeBtn">
+                            ↩️ 撤销釉色涂抹
+                        </button>
+                        <button class="action-btn secondary-btn" id="clearGlazeBtn">
+                            🗑️ 清除所有釉色
+                        </button>
+                    </div>
+                    
+                    <!-- 使用说明 -->
+                    <div style="margin-top: 15px; padding: 10px; border: 1px solid #ddd; border-radius: 4px; background-color: #f9f9f9; font-size: 13px; color: #666; line-height: 1.5;">
+                        <strong style="font-size: 13px;">💡 使用说明：</strong><br>
+                        <strong style="color: #4CAF50;">🎨 原始泥料：</strong><br>
+                        • 选择形状：球体、立方体、圆柱体等<br>
+                        • 调整大小：0.3到2.0<br>
+                        • 点击"重置泥坯"恢复默认设置<br><br>
+                        <strong style="color: #2196F3;">📦 新增泥料：</strong><br>
+                        • 点击"增加泥料"打开选择面板<br>
+                        • 选择形状和大小（预览显示在转盘右侧）<br>
+                        • 点击"确认添加"将泥料添加到转盘上<br><br>
+                        <strong style="color: #FF9800;">🎯 添加把手：</strong><br>
+                        • 点击"添加把手"打开选择面板<br>
+                        • 选择把手类型、大小和粗细<br>
+                        • 点击"确认添加"将把手添加到转盘上<br><br>
+                        <strong style="color: #9C27B0;">🖌️ 釉色涂抹：</strong><br>
+                        • 点击"开启釉色涂抹"进入涂抹模式<br>
+                        • 选择釉色预设（白色、青瓷、天目等）<br>
+                        • 调整画笔大小和硬度<br>
+                        • 在陶器表面拖动鼠标涂抹釉色<br>
+                        • 可使用多种颜色在不同区域涂抹<br><br>
+                        <strong style="color: #F44336;">🤖 自动拉坯：</strong><br>
+                        • 选择陶器类型（碗、花瓶、杯子等）<br>
+                        • 点击"开始自动拉坯"自动生成陶器形状<br>
+                        • 观察进度条查看拉坯进度<br><br>
+                        <strong style="color: #607D8B;">🎡 拉坯机：</strong><br>
+                        • 点击"启动转盘"开始旋转<br>
+                        • 调整转速控制旋转速度<br>
+                        • 转盘旋转时可以进行拉坯操作<br><br>
+                        <strong style="color: #795548;">🔧 操作模式：</strong><br>
+                        • 捏造型：直接在陶器表面进行造型<br>
+                        • 拖动：移动选中的对象<br>
+                        • 旋转：旋转选中的对象<br><br>
+                        <strong style="color: #009688;">💾 保存导出：</strong><br>
+                        • 保存项目：保存当前工作<br>
+                        • 导出图片：导出当前视图为图片<br>
+                        • 导出模型：导出3D模型文件
+                    </div>
+                </div>
+
+                <div class="control-section">
+                    <div class="section-title">
+                        <span class="section-icon">🔧</span>
+                        高级设置
+                    </div>
+                    <div class="slider-group">
+                        <div class="slider-label">
+                            <span>视角灵敏度</span>
+                            <span class="slider-value" id="sensitivityValue">50</span>
+                        </div>
+                        <input type="range" id="viewSensitivity" class="slider" min="10" max="100" value="50">
+                    </div>
+                    
+                    <div class="action-buttons">
+                        <button class="action-btn secondary-btn" id="centerViewBtn">
+                            🎯 居中视角
+                        </button>
+                        <button class="action-btn secondary-btn" id="fitViewBtn">
+                            📐 适合窗口
+                        </button>
+                    </div>
+                </div>
+
+                <div class="control-section hidden" id="firingPresets">
+                    <div class="section-title">
+                        <span class="section-icon">🔥</span>
+                        烧制预设
+                    </div>
+                    <div class="firing-presets">
+                        <button class="preset-btn active" data-preset="bisque">
+                            素烧<br><small>950°C</small>
+                        </button>
+                        <button class="preset-btn" data-preset="glaze">
+                            釉烧<br><small>1250°C</small>
+                        </button>
+                        <button class="preset-btn" data-preset="low">
+                            低温<br><small>800°C</small>
+                        </button>
+                        <button class="preset-btn" data-preset="high">
+                            高温<br><small>1350°C</small>
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="control-section hidden" id="firingControls">
+                    <div class="section-title">
+                        <span class="section-icon">🌡️</span>
+                        温度控制
+                    </div>
+                    <div class="slider-group">
+                        <div class="slider-label">
+                            <span>目标温度</span>
+                            <span class="slider-value" id="targetTempValue">950</span>
+                            <span style="font-size: 12px;">°C</span>
+                        </div>
+                        <input type="range" id="targetTemp" class="slider" min="800" max="1350" value="950">
+                    </div>
+                    <div class="slider-group">
+                        <div class="slider-label">
+                            <span>升温速度</span>
+                            <span class="slider-value" id="heatingRateValue">100</span>
+                            <span style="font-size: 12px;">°C/时</span>
+                        </div>
+                        <input type="range" id="heatingRate" class="slider" min="50" max="200" value="100">
+                    </div>
+                </div>
+                
+                <div class="firing-status hidden" id="firingStatus">
+                    <div class="status-indicator">
+                        <div class="status-light" id="statusLight"></div>
+                        <span id="statusText">待机中</span>
+                    </div>
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="progressFill"></div>
+                    </div>
+                    <div style="font-size: 12px; text-align: center;">
+                        <span id="currentTemp">室温</span> → <span id="displayTargetTemp">950°C</span>
+                    </div>
+                </div>
+                
+                <div class="control-section hidden" id="kilnInfo">
+                    <div class="section-title">
+                        <span class="section-icon">📊</span>
+                        窑炉状态
+                    </div>
+                    
+                    <!-- 时间比例说明 -->
+                    <div style="background: rgba(139, 69, 19, 0.1); border: 1px solid #8B4513; border-radius: 8px; padding: 10px; margin-bottom: 15px; font-size: 12px; color: #666;">
+                        <div style="font-weight: bold; margin-bottom: 5px;">⏱️ 时间比例说明</div>
+                        <div>模拟 1 分钟 = 现实 6 小时</div>
+                        <div style="margin-top: 5px; font-size: 11px; color: #888;">* 模拟时间与现实时间不同，仅为演示效果</div>
+                    </div>
+                    
+                    <div class="kiln-stats">
+                        <div class="stat-item">
+                            <div class="stat-label">窑内温度</div>
+                            <div class="stat-value" id="kilnTemp">25°C</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">烧制时间</div>
+                            <div class="stat-value" id="firingTime">00:00</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">冷却时间</div>
+                            <div class="stat-value" id="coolingTime">--:--</div>
+                        </div>
+                    </div>
+                    
+                    <!-- 冷却进度条 -->
+                    <div id="coolingProgressContainer" style="margin-top: 15px; display: none;">
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 12px;">
+                            <span>冷却进度</span>
+                            <span id="coolingProgressText">0%</span>
+                        </div>
+                        <div style="background: #333; border-radius: 10px; height: 8px; overflow: hidden;">
+                            <div id="coolingProgressBar" style="background: linear-gradient(90deg, #4CAF50, #8BC34A); height: 100%; width: 0%; transition: width 0.5s;"></div>
+                        </div>
+                    </div>
+                    
+                    <button class="action-btn primary-btn" style="margin-top: 15px;" id="startFiringBtn">
+                        🔥 开始烧制
+                    </button>
+                    
+                    <!-- 使用说明 -->
+                    <div style="margin-top: 15px; padding: 10px; border: 1px solid #ddd; border-radius: 4px; background-color: #f9f9f9; font-size: 13px; color: #666; line-height: 1.5;">
+                        <strong style="font-size: 13px;">💡 烧制模式使用说明：</strong><br>
+                        <strong style="color: #FF5722;">🔥 烧制预设：</strong><br>
+                        • 素烧：950°C，用于初次烧制<br>
+                        • 釉烧：1250°C，用于釉色固化<br>
+                        • 低温：800°C，适合低温釉<br>
+                        • 高温：1350°C，适合高温釉<br><br>
+                        <strong style="color: #E91E63;">🌡️ 温度控制：</strong><br>
+                        • 调整目标温度：800-1350°C<br>
+                        • 调整升温速度：50-200°C/时<br>
+                        • 升温速度影响烧制质量<br><br>
+                        <strong style="color: #9C27B0;">⏱️ 时间比例：</strong><br>
+                        • 模拟 1 分钟 = 现实 6 小时<br>
+                        • 完整烧制约需 2-3 分钟模拟时间<br>
+                        • 冷却时间约为烧制时间的一半<br><br>
+                        <strong style="color: #3F51B5;">🎨 釉色效果：</strong><br>
+                        • 不同温度下釉色呈现不同效果<br>
+                        • 釉色厚度影响最终颜色<br>
+                        • 烧制后釉色会产生窑变效果<br><br>
+                        <strong style="color: #009688;">🔄 切换模式：</strong><br>
+                        • 点击"切换到制作模式"返回制作<br>
+                        • 制作模式可以继续修改陶器<br>
+                        • 烧制模式可以保存和导出作品
+                    </div>
+                </div>
+                
+                <div class="control-section">
+                    <div class="section-title">
+                        <span class="section-icon">🎯</span>
+                        操作
+                    </div>
+                    <button class="action-btn primary-btn" id="undoBtn">
+                        ↶ 撤销
+                    </button>
+                </div>
+                
+                <!-- 新手指导 -->
+                <div class="control-section">
+                    <div class="section-title">
+                        <span class="section-icon">📖</span>
+                        新手指导
+                    </div>
+                    <div id="guideContent" style="font-size: 13px; line-height: 1.6; color: #555;">
+                        <div style="margin-bottom: 15px;">
+                            <strong>🏺 制作模式：</strong>
+                            <ul style="margin: 8px 0; padding-left: 20px;">
+                                <li>使用拉坯工具（手指、拇指、手掌）制作陶器形状</li>
+                                <li>启动转盘，调整转速和湿润度</li>
+                                <li>右键拖动旋转视角，滚轮缩放</li>
+                                <li>完成后切换到烧制模式</li>
+                            </ul>
+                        </div>
+                        
+                        <div style="margin-bottom: 15px;">
+                            <strong>🎨 釉色涂抹：</strong>
+                            <ul style="margin: 8px 0; padding-left: 20px;">
+                                <li>点击"开启釉色涂抹"进入涂抹模式</li>
+                                <li>选择釉色预设（白色、青瓷、天目等）</li>
+                                <li>调整画笔大小和硬度</li>
+                                <li>在陶器表面拖动鼠标涂抹釉色</li>
+                                <li>可使用多种颜色在不同区域涂抹</li>
+                                <li>右键拖动可旋转视角查看陶器</li>
+                            </ul>
+                        </div>
+                        
+                        <div style="margin-bottom: 15px;">
+                            <strong>🔥 烧制模式：</strong>
+                            <ul style="margin: 8px 0; padding-left: 20px;">
+                                <li>选择烧制预设（素烧、釉烧、低温、高温）</li>
+                                <li>观察窑炉状态：温度、时间、进度</li>
+                                <li>点击"开始烧制"启动烧制过程</li>
+                                <li>观察烧制阶段：升温→保温→降温</li>
+                                <li>釉色会根据厚度产生不同效果</li>
+                            </ul>
+                            <div style="margin-top: 10px; padding: 8px; background: #f5f5f5; border-radius: 4px; font-size: 12px;">
+                                <strong>⏱️ 时间说明：</strong><br>
+                                模拟 1 分钟 = 现实 6 小时<br>
+                                <span style="color: #888;">* 模拟时间与现实时间不同，仅为演示效果</span>
+                            </div>
+                        </div>
+                        
+                        <div>
+                            <strong>💡 小技巧：</strong>
+                            <ul style="margin: 8px 0; padding-left: 20px;">
+                                <li>涂抹次数越多，釉面越厚，效果越明显</li>
+                                <li>软画笔适合大面积涂抹，硬画笔适合细节</li>
+                                <li>撤销功能最多支持20步</li>
+                                <li>Ctrl+Z 快捷键撤销拉坯操作</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="control-section" id="saveExportSection">
+                    <div class="section-title">
+                        <span class="section-icon">💾</span>
+                        保存导出
+                    </div>
+                    <div class="slider-group" style="margin-bottom: 12px;">
+                        <div class="slider-label">
+                            <span>导出格式</span>
+                        </div>
+                        <select id="exportFormat" class="select-control">
+                            <option value="glb">GLB（二进制）</option>
+                            <option value="gltf">GLTF（JSON）</option>
+                            <option value="obj">OBJ</option>
+                            <option value="stl">STL</option>
+                            <option value="dae">DAE（Collada）</option>
+                            <option value="fbx">FBX</option>
+                            <option value="3dm">3DM（Rhino）</option>
+                        </select>
+                    </div>
+                    <div class="action-buttons">
+                        <button class="action-btn primary-btn" id="saveProjectBtn">
+                            💾 保存作品
+                        </button>
+                        <button class="action-btn secondary-btn" id="exportImageBtn">
+                            📷 拍照记录
+                        </button>
+                        <button class="action-btn secondary-btn" id="exportModelBtn">
+                            🏺 导出陶器
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="canvas-area">
+            <canvas id="designCanvas"></canvas>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        window.addEventListener('load', function() {
+            const script1 = document.createElement('script');
+            script1.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js';
+            document.head.appendChild(script1);
+            
+            const script2 = document.createElement('script');
+            script2.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/OBJExporter.js';
+            document.head.appendChild(script2);
+            
+            const script3 = document.createElement('script');
+            script3.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/STLExporter.js';
+            document.head.appendChild(script3);
+            
+            const script4 = document.createElement('script');
+            script4.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/ColladaExporter.js';
+            document.head.appendChild(script4);
+            
+            // 先加载EventEmitter
+            const script5 = document.createElement('script');
+            script5.src = 'js/events/EventEmitter.js';
+            script5.onload = function() {
+                // EventEmitter加载完成后，加载EventTypes
+                const script6 = document.createElement('script');
+                script6.src = 'js/events/EventTypes.js';
+                script6.onload = function() {
+                    // EventTypes加载完成后，加载核心引擎
+                    const script7 = document.createElement('script');
+                    script7.src = 'js/core/SculptEngine.js';
+                    script7.onload = function() {
+                // 加载所有Manager类
+                const managerScripts = [
+                    'js/modules/SceneManager.js',
+                    'js/modules/CameraManager.js',
+                    'js/modules/RendererManager.js',
+                    'js/modules/ClayManager.js',
+                    'js/modules/ToolManager.js',
+                    'js/modules/WheelManager.js',
+                    'js/modules/SelectionManager.js',
+                    'js/modules/SculptingManager.js',
+                    'js/modules/FiringManager.js',
+                    'js/modules/GlazeManager.js',
+                    'js/modules/ObjectManager.js'
+                ];
+                
+                let loadedManagers = 0;
+                let hasError = false;
+                
+                const loadNext = function() {
+                    if (hasError) return;
+                    
+                    if (loadedManagers === managerScripts.length) {
+                        // 所有Manager加载完成后，加载ProductDesignSculptEngine
+                        const script8 = document.createElement('script');
+                        script8.src = 'js/ProductDesignSculptEngine.js';
+                        script8.onload = function() {
+                            // 加载UIManager（使用modules版本）
+                            const script9 = document.createElement('script');
+                            script9.src = 'js/modules/UIManager.js';
+                            script9.onload = function() {
+                                try {
+                                    const canvas = document.getElementById('designCanvas');
+                                    if (!canvas) {
+                                        console.error('找不到canvas元素: designCanvas');
+                                        return;
+                                    }
+                                    // ProductDesignSculptEngine接受canvasId字符串
+                                    window.engine = new ProductDesignSculptEngine('designCanvas');
+                                    // UIManager已经在ProductDesignSculptEngine中创建
+                                    window.uiManager = window.engine.uiManager;
+                                    // ProductDesignSculptEngine不需要start()方法，已在_init中初始化
+                                } catch (error) {
+                                    console.error('创建引擎时出错:', error);
+                                }
+                            };
+                            script9.onerror = function() {
+                                console.error('加载UIManager.js失败');
+                            };
+                            document.head.appendChild(script9);
+                        };
+                        script8.onerror = function() {
+                            console.error('加载ProductDesignSculptEngine.js失败');
+                            hasError = true;
+                        };
+                        document.head.appendChild(script8);
+                    }
+                };
+                
+                managerScripts.forEach((src, index) => {
+                    const script = document.createElement('script');
+                    script.src = src;
+                    script.onload = function() {
+                        loadedManagers++;
+                        loadNext();
+                    };
+                    script.onerror = function() {
+                        console.error('加载脚本失败:', src);
+                        hasError = true;
+                    };
+                    document.head.appendChild(script);
+                });
+                    };
+                    script7.onerror = function() {
+                        console.error('加载SculptEngine.js失败');
+                    };
+                    document.head.appendChild(script7);
+                };
+                script6.onerror = function() {
+                    console.error('加载EventTypes.js失败');
+                };
+                document.head.appendChild(script6);
+            };
+            script5.onerror = function() {
+                console.error('加载EventEmitter.js失败');
+            };
+            document.head.appendChild(script5);
+        });
+    </script>
+</body>
+</html>
