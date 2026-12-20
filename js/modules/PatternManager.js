@@ -392,6 +392,18 @@
         return PATTERNS[key] ? PATTERNS[key].name : key;
     };
 
+    // 把指定纹样画到任意 Canvas 上下文（供 UI 缩略图/预览复用同一套绘制逻辑）
+    // ctx: 2D context；key: 纹样 key；color: 颜色；x,y,size: 绘制区域
+    PatternManager.prototype.drawPatternToCanvas = function (ctx, key, color, x, y, size) {
+        var p = PATTERNS[key];
+        if (!p || !ctx) return false;
+        ctx.save();
+        ctx.translate(x, y);
+        p.draw(ctx, size, color || '#2b5f8a');
+        ctx.restore();
+        return true;
+    };
+
     global.THREE.PatternManager = PatternManager;
 
     if (typeof module !== 'undefined' && module.exports) {

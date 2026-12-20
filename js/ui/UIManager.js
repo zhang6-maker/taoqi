@@ -634,6 +634,9 @@ class UIManager {
         if (openBtn) openBtn.addEventListener('click', () => this.showAddPatternPanel());
 
         // 弹窗控件联动
+        const colorDlg = document.getElementById('dlgPatternColor');
+        if (colorDlg) colorDlg.addEventListener('input', () => this._renderPatternGallery());
+
         const sizeSlider = document.getElementById('dlgPatternSize');
         if (sizeSlider) {
             sizeSlider.addEventListener('input', () => {
@@ -1393,10 +1396,55 @@ class UIManager {
         const panel = document.getElementById('addPatternPanel');
         if (panel) panel.style.display = 'block';
         this._updateDialogLayout();
+        this._renderPatternGallery();
     }
     hideAddPatternPanel() {
         const panel = document.getElementById('addPatternPanel');
         if (panel) panel.style.display = 'none';
+    }
+
+    // 渲染纹样缩略图画廊（用真实图案，点选即设当前纹样）
+    // galleryId/hiddenId/colorId 三个 ID 让弹窗与盖章面板共用
+    _renderGalleryInto(galleryId, hiddenId, colorId) {
+        const gallery = document.getElementById(galleryId);
+        const hidden = document.getElementById(hiddenId);
+        if (!gallery || !hidden || !this.patternManager) return;
+        const keys = this.patternManager.getPatternKeys();
+        const current = hidden.value || 'plum';
+        const colorEl = document.getElementById(colorId);
+        const color = colorEl ? colorEl.value : '#2b5f8a';
+        const self = this;
+        gallery.innerHTML = '';
+        keys.forEach(key => {
+            const card = document.createElement('div');
+            const selected = (key === current);
+            card.style.cssText = 'border:2px solid ' + (selected ? '#2b5f8a' : '#ddd') +
+                ';border-radius:6px;padding:4px;cursor:pointer;text-align:center;background:' +
+                (selected ? '#f0f6ff' : '#fff') + ';';
+            const cv = document.createElement('canvas');
+            cv.width = 64; cv.height = 64;
+            const ctx = cv.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, 64, 64);
+            self.patternManager.drawPatternToCanvas(ctx, key, color, 4, 4, 56);
+            const label = document.createElement('div');
+            label.style.cssText = 'font-size:11px;margin-top:2px;';
+            label.textContent = self.patternManager.getPatternName(key);
+            card.appendChild(cv);
+            card.appendChild(label);
+            card.onclick = () => {
+                hidden.value = key;
+                self._renderGalleryInto(galleryId, hiddenId, colorId);
+            };
+            gallery.appendChild(card);
+        });
+    }
+
+    _renderPatternGallery() {
+        this._renderGalleryInto('dlgPatternGallery', 'dlgPatternType', 'dlgPatternColor');
+    }
+    _renderStampGallery() {
+        this._renderGalleryInto('stampPatternGallery', 'stampPatternType', 'patternColor');
     }
 
     // 从弹窗读取参数 → 加一个图层（固定位置，像装饰一样）
@@ -1449,6 +1497,7 @@ class UIManager {
             btn.classList.toggle('active', this.stampMode);
         }
         if (params) params.style.display = this.stampMode ? 'block' : 'none';
+        if (this.stampMode) this._renderStampGallery();
         if (!this.stampMode) this._hideStampPreview();
     }
 

@@ -602,15 +602,9 @@
                 <div id="addPatternPanel" style="display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,0.2); z-index: 1000; min-width: 320px;">
                     <h3>添加花纹</h3>
                     <div style="margin: 10px 0;">
-                        <label>纹样: </label>
-                        <select id="dlgPatternType" style="width:100%;padding:6px;margin-top:4px;">
-                            <option value="plum">梅花纹</option>
-                            <option value="lotus">莲花纹</option>
-                            <option value="meander">回纹</option>
-                            <option value="scroll">卷草纹</option>
-                            <option value="wave">水波纹</option>
-                            <option value="medallion">团花纹</option>
-                        </select>
+                        <label>纹样（点选预设）: </label>
+                        <div id="dlgPatternGallery" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px;"></div>
+                        <input type="hidden" id="dlgPatternType" value="plum">
                     </div>
                     <div style="margin: 10px 0;">
                         <label>工艺: </label>
@@ -770,15 +764,9 @@
                     <div id="stampQuickParams" style="display:none;margin-bottom:12px;padding:10px;border:1px solid #ddd;border-radius:6px;">
                         <div style="font-size:12px;font-weight:bold;margin-bottom:6px;">盖章设置</div>
                         <div style="margin-bottom:6px;">
-                            <label style="font-size:12px;">纹样 </label>
-                            <select id="stampPatternType" class="select-control" style="width:100%;padding:5px;">
-                                <option value="plum">梅花纹</option>
-                                <option value="lotus">莲花纹</option>
-                                <option value="meander">回纹</option>
-                                <option value="scroll">卷草纹</option>
-                                <option value="wave">水波纹</option>
-                                <option value="medallion">团花纹</option>
-                            </select>
+                            <label style="font-size:12px;">纹样（点选） </label>
+                            <div id="stampPatternGallery" style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:4px;"></div>
+                            <input type="hidden" id="stampPatternType" value="plum">
                         </div>
                         <div style="margin-bottom:6px;">
                             <label style="font-size:12px;">大小 </label>
