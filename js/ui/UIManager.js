@@ -20,6 +20,10 @@ class UIManager {
         this.stampPreview = null;    // 盖章预览贴片
         this.stampPending = null;    // 待确认的预览位置（UV+世界点+法线）
         this.stampPinned = false;    // 是否已点击定位等待确认
+        // 弹窗实时预览（装饰工具同款）：打开弹窗即在陶器上显示半透明纹样，调参实时更新
+        this.patternDialogActive = false; // 花纹弹窗预览是否激活
+        this.dialogPreview = null;        // 弹窗预览贴片（半透明真实纹样）
+        this.dialogPreviewSpot = null;    // 预览当前落点 {u,v,point,normal}
         this.editingLayerIndex = -1; // 正在拖动编辑的图层索引（-1=无）
         this.layerHandle = null;     // 图层拖动手柄（3D 贴片）
         this._draggingLayer = false;
@@ -640,15 +644,19 @@ class UIManager {
         const openBtn = document.getElementById('showAddPatternPanelBtn');
         if (openBtn) openBtn.addEventListener('click', () => this.showAddPatternPanel());
 
-        // 弹窗控件联动
+        // 弹窗控件联动：每个参数变化都实时重绘陶器上的半透明预览（装饰工具同款）
         const colorDlg = document.getElementById('dlgPatternColor');
-        if (colorDlg) colorDlg.addEventListener('input', () => this._renderPatternGallery());
+        if (colorDlg) colorDlg.addEventListener('input', () => {
+            this._renderPatternGallery();
+            this.updatePatternDialogPreview();
+        });
 
         const sizeSlider = document.getElementById('dlgPatternSize');
         if (sizeSlider) {
             sizeSlider.addEventListener('input', () => {
                 const l = document.getElementById('dlgPatternSizeValue');
                 if (l) l.textContent = sizeSlider.value;
+                this.updatePatternDialogPreview();
             });
         }
         const countSlider = document.getElementById('dlgPatternCount');
@@ -656,6 +664,7 @@ class UIManager {
             countSlider.addEventListener('input', () => {
                 const l = document.getElementById('dlgPatternCountValue');
                 if (l) l.textContent = countSlider.value;
+                this.updatePatternDialogPreview();
             });
         }
         ['Cols','Rows'].forEach(k => {
@@ -663,6 +672,7 @@ class UIManager {
             if (sl) sl.addEventListener('input', () => {
                 const l = document.getElementById('dlgPattern' + k + 'Value');
                 if (l) l.textContent = sl.value;
+                this.updatePatternDialogPreview();
             });
         });
         const rotSlider = document.getElementById('dlgPatternRotation');
@@ -670,16 +680,23 @@ class UIManager {
             rotSlider.addEventListener('input', () => {
                 const l = document.getElementById('dlgPatternRotationValue');
                 if (l) l.textContent = rotSlider.value;
+                this.updatePatternDialogPreview();
             });
         }
+        const methodSel = document.getElementById('dlgPatternMethod');
+        if (methodSel) methodSel.addEventListener('change', () => this.updatePatternDialogPreview());
         const layoutSel = document.getElementById('dlgPatternLayout');
         if (layoutSel) {
-            layoutSel.addEventListener('change', () => this._updateDialogLayout());
+            layoutSel.addEventListener('change', () => {
+                this._updateDialogLayout();
+                this.updatePatternDialogPreview();
+            });
             this._updateDialogLayout();
         }
 
         const confirmBtn = document.getElementById('confirmAddPatternBtn');
         if (confirmBtn) confirmBtn.addEventListener('click', () => this.confirmAddPattern());
+        // 取消 = 关弹窗 + 移除预览（半透明预设立刻消失）
         const cancelBtn = document.getElementById('cancelAddPatternBtn');
         if (cancelBtn) cancelBtn.addEventListener('click', () => this.hideAddPatternPanel());
         const undoBtn = document.getElementById('undoLastPatternBtn');
@@ -900,8 +917,9 @@ class UIManager {
             if (glazeControls) glazeControls.classList.add('hidden');
             if (patternControls) {
                 patternControls.classList.add('hidden');
-                // 离开烧制模式时关掉盖章，避免塑形时误印花纹
+                // 离开烧制模式时关掉盖章和弹窗预览，避免塑形时误印花纹/预览残留
                 if (this.stampMode) this.toggleStampMode();
+                if (this.patternDialogActive) this.hideAddPatternPanel();
             }
             if (firingPresets) firingPresets.classList.add('hidden');
             if (firingControls) firingControls.classList.add('hidden');
@@ -1428,16 +1446,185 @@ class UIManager {
         return e ? e.value : def;
     }
 
-    // 打开/关闭花纹弹窗
+    // 打开/关闭花纹弹窗（装饰工具同款：打开即在陶器上显示半透明预览）
     showAddPatternPanel() {
         const panel = document.getElementById('addPatternPanel');
         if (panel) panel.style.display = 'block';
         this._updateDialogLayout();
         this._renderPatternGallery();
+        // 与盖章模式互斥：打开弹窗预览时关掉盖章
+        if (this.stampMode) this.toggleStampMode();
+        // 打开弹窗立即显示预览（默认落在陶器正面中心）
+        this.patternDialogActive = true;
+        if (!this.dialogPreviewSpot) {
+            this.dialogPreviewSpot = { u: 0.5, v: 0.5 };
+        }
+        this.updatePatternDialogPreview();
     }
     hideAddPatternPanel() {
         const panel = document.getElementById('addPatternPanel');
         if (panel) panel.style.display = 'none';
+        this.patternDialogActive = false;
+        this._removeDialogPreview();
+    }
+
+    // ---- 花纹弹窗实时预览（照搬装饰工具 updateXxxPreview）----
+    // 创建一个贴真实纹样的半透明平面，放在陶器表面当前落点
+    _ensureDialogPreview() {
+        if (this.dialogPreview) return this.dialogPreview;
+        const geo = new THREE.PlaneGeometry(1, 1);
+        const mat = new THREE.MeshBasicMaterial({
+            transparent: true, opacity: 0.72,
+            side: THREE.DoubleSide, depthWrite: false, depthTest: false
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.renderOrder = 1000;
+        this.engine.scene.add(mesh);
+        this.dialogPreview = mesh;
+        return mesh;
+    }
+
+    _removeDialogPreview() {
+        if (!this.dialogPreview) return;
+        this.engine.scene.remove(this.dialogPreview);
+        if (this.dialogPreview.geometry) this.dialogPreview.geometry.dispose();
+        if (this.dialogPreview.material) {
+            if (this.dialogPreview.material.map) this.dialogPreview.material.map.dispose();
+            this.dialogPreview.material.dispose();
+        }
+        this.dialogPreview = null;
+    }
+
+    // 读取弹窗当前所有参数（纹样/颜色/大小/旋转/排列）
+    _getDialogPatternOptions() {
+        const layoutType = this._val('dlgPatternLayout', 'single');
+        let layout = { type: layoutType };
+        if (layoutType === 'ring') {
+            layout.count = parseInt(this._val('dlgPatternCount', 8), 10);
+            layout.span = 1;
+        } else if (layoutType === 'grid') {
+            layout.cols = parseInt(this._val('dlgPatternCols', 3), 10);
+            layout.rows = parseInt(this._val('dlgPatternRows', 3), 10);
+            layout.spacingU = 0.12;
+            layout.spacingV = 0.12;
+        }
+        const size = parseFloat(this._val('dlgPatternSize', 0.15));
+        return {
+            pattern: this._val('dlgPatternType', 'plum'),
+            method: this._val('dlgPatternMethod', 'decal'),
+            color: this._val('dlgPatternColor', '#2b5f8a'),
+            size: size,
+            rotation: parseInt(this._val('dlgPatternRotation', 0), 10),
+            layout: layout
+        };
+    }
+
+    // 实时重建预览：纹样/颜色/大小/旋转/排列任一变化都调用（所见即所得）
+    updatePatternDialogPreview() {
+        if (!this.patternDialogActive || !this.patternManager || !this.engine.clayMesh) return;
+        const opts = this._getDialogPatternOptions();
+        const preview = this._ensureDialogPreview();
+
+        // 1. 纹理：按当前纹样+颜色重画
+        const cv = this.patternManager.createPatternCanvas(opts.pattern, opts.color, 256);
+        const tex = new THREE.CanvasTexture(cv);
+        if (preview.material.map) preview.material.map.dispose();
+        preview.material.map = tex;
+        preview.material.needsUpdate = true;
+
+        // 2. 大小：单个单元按 size，环绕/网格按整体缩放显示
+        let scale = opts.size * 2; // 平面是 1×1，size 是半径尺度
+        if (opts.layout.type !== 'single') scale = Math.max(scale, 0.6);
+        preview.scale.set(scale, scale, 1);
+
+        // 3. 旋转：绕表面法线
+        const rotRad = opts.rotation * Math.PI / 180;
+
+        // 4. 位置：当前落点 → 陶器表面世界坐标
+        const spot = this.dialogPreviewSpot || { u: 0.5, v: 0.5 };
+        const placed = this._placePreviewAtUV(preview, spot.u, spot.v);
+        // 叠加旋转（在朝向后绕法线转）
+        if (placed && placed.normal) {
+            preview.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rotRad));
+        }
+        preview.visible = true;
+
+        // 5. 排列预览：环绕/网格时用多个贴片示意（复用主贴片 + 临时副本）
+        this._updateLayoutPreviewGhosts(opts, placed);
+    }
+
+    // 把预览贴片放到 UV 对应的陶器表面点，返回 {normal} 供旋转用
+    _placePreviewAtUV(preview, u, v) {
+        const mesh = this.engine.clayMesh;
+        if (!mesh || !mesh.geometry) return null;
+        mesh.updateMatrixWorld();
+        const geo = mesh.geometry;
+        const uvAttr = geo.attributes.uv;
+        const posAttr = geo.attributes.position;
+        const norAttr = geo.attributes.normal;
+        if (!uvAttr || !posAttr) return null;
+        // 找 UV 最接近的顶点
+        let best = -1, bestD = Infinity;
+        for (let i = 0; i < uvAttr.count; i++) {
+            const du = uvAttr.getX(i) - u, dv = uvAttr.getY(i) - v;
+            const d = du * du + dv * dv;
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        if (best < 0) return null;
+        const p = new THREE.Vector3().fromBufferAttribute(posAttr, best).applyMatrix4(mesh.matrixWorld);
+        // 贴片稍微离开表面，避免 z-fighting
+        let n = new THREE.Vector3(0, 0, 1);
+        if (norAttr) {
+            n.fromBufferAttribute(norAttr, best).transformDirection(mesh.matrixWorld).normalize();
+        }
+        preview.position.copy(p).add(n.clone().multiplyScalar(0.01));
+        preview.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+        return { point: p, normal: n };
+    }
+
+    // 环绕/网格排列的示意副本：增删足够数量的半透明贴片
+    _updateLayoutPreviewGhosts(opts, placed) {
+        if (!this._layoutGhosts) this._layoutGhosts = [];
+        const type = opts.layout.type;
+        let needed = 0;
+        if (type === 'ring') needed = Math.max(1, (opts.layout.count || 8) - 1);
+        else if (type === 'grid') needed = Math.max(1, (opts.layout.cols || 3) * (opts.layout.rows || 3) - 1);
+        // 数量不足则补
+        while (this._layoutGhosts.length < needed) {
+            const m = new THREE.Mesh(
+                this.dialogPreview.geometry,
+                this.dialogPreview.material.clone()
+            );
+            m.material.map = this.dialogPreview.material.map;
+            m.material.needsUpdate = true;
+            m.renderOrder = 1000;
+            this.engine.scene.add(m);
+            this._layoutGhosts.push(m);
+        }
+        // 数量过多则移除
+        while (this._layoutGhosts.length > needed) {
+            const m = this._layoutGhosts.pop();
+            this.engine.scene.remove(m);
+            m.material.dispose();
+        }
+        // 摆位（示意：沿当前落点附近横向/环形铺开）
+        const spanU = 0.5, spanV = 0.5;
+        for (let k = 0; k < this._layoutGhosts.length; k++) {
+            const g = this._layoutGhosts[k];
+            let u = 0.5, v = 0.5;
+            if (type === 'ring') {
+                const total = needed + 1;
+                u = (k + 1) / total;
+                v = this.dialogPreviewSpot ? this.dialogPreviewSpot.v : 0.5;
+            } else if (type === 'grid') {
+                const cols = opts.layout.cols || 3;
+                u = 0.5 + (((k + 1) % cols) - 1) * 0.12;
+                v = 0.5 - (Math.floor((k + 1) / cols) - 1) * 0.12;
+            }
+            this._placePreviewAtUV(g, Math.min(1, Math.max(0, u)), Math.min(1, Math.max(0, v)));
+            g.scale.copy(this.dialogPreview.scale);
+            g.visible = this.dialogPreview.visible;
+        }
     }
 
     // 渲染纹样缩略图画廊（用真实图案，点选即设当前纹样）
@@ -1476,6 +1663,10 @@ class UIManager {
                 if (galleryId === 'stampPatternGallery' && self.stampMode) {
                     self._refreshStampPreviewTexture();
                 }
+                // 弹窗画廊选纹样 → 立即刷新陶器上的半透明预览（装饰工具同款）
+                if (galleryId === 'dlgPatternGallery' && self.patternDialogActive) {
+                    self.updatePatternDialogPreview();
+                }
             };
             gallery.appendChild(card);
         });
@@ -1488,31 +1679,22 @@ class UIManager {
         this._renderGalleryInto('stampPatternGallery', 'stampPatternType', 'patternColor');
     }
 
-    // 从弹窗读取参数 → 加一个图层（固定位置，像装饰一样）
+    // 确认添加：把当前预览的落点和参数固定成正式花纹图层（和装饰确认一样）
     confirmAddPattern() {
         if (!this.patternManager) { alert('花纹系统未加载'); return; }
         if (!this.engine.clayMesh) { alert('请先创建陶土'); return; }
-        const layoutType = this._val('dlgPatternLayout', 'single');
-        let layout = { type: layoutType };
-        if (layoutType === 'ring') {
-            layout.count = parseInt(this._val('dlgPatternCount', 8), 10);
-            layout.span = 1;
-        } else if (layoutType === 'grid') {
-            layout.cols = parseInt(this._val('dlgPatternCols', 3), 10);
-            layout.rows = parseInt(this._val('dlgPatternRows', 3), 10);
-            layout.spacingU = 0.12;
-            layout.spacingV = 0.12;
-        }
-        const size = parseFloat(this._val('dlgPatternSize', 0.15));
+        const opts = this._getDialogPatternOptions();
+        // 用预览当前落点（如果用户拖动过就是拖动后的位置）
+        const spot = this.dialogPreviewSpot || { u: 0.5, v: 0.5 };
         this.patternManager.addLayer({
-            pattern: this._val('dlgPatternType', 'plum'),
-            method: this._val('dlgPatternMethod', 'decal'),
-            color: this._val('dlgPatternColor', '#2b5f8a'),
-            u: 0.5, v: layoutType === 'ring' ? 0.45 : 0.5,
-            width: size, height: size,
-            rotation: parseInt(this._val('dlgPatternRotation', 0), 10),
+            pattern: opts.pattern,
+            method: opts.method,
+            color: opts.color,
+            u: spot.u, v: spot.v,
+            width: opts.size, height: opts.size,
+            rotation: opts.rotation,
             mirror: false,
-            layout: layout
+            layout: opts.layout
         });
         this.hideAddPatternPanel();
         this._renderPatternLayerList();
@@ -1632,6 +1814,15 @@ class UIManager {
         const self = this;
         // 鼠标移动：半透明真实纹样预览跟随陶器表面（确认前可一直移动）
         canvas.addEventListener('mousemove', function (e) {
+            // 弹窗实时预览：打开弹窗后，鼠标在陶器上移动即可随时移动预览位置
+            if (self.patternDialogActive) {
+                if (!self.dialogPreview) return;
+                const hit = self._raycastClay(e);
+                if (!hit || !hit.uv) return;
+                self.dialogPreviewSpot = { u: hit.uv.x, v: hit.uv.y };
+                self.updatePatternDialogPreview();
+                return;
+            }
             if (!self.stampMode) return;
             const hit = self._raycastClay(e);
             if (!hit) {
