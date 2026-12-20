@@ -182,6 +182,10 @@
         if (this.texture.encoding !== undefined && THREE.sRGBEncoding !== undefined) {
             this.texture.encoding = THREE.sRGBEncoding;
         }
+        // 环绕一圈会跨越 u=0/1 接缝，纹理必须水平重复包裹，否则接缝处花纹被裁断
+        if (THREE.RepeatWrapping !== undefined) {
+            this.texture.wrapS = THREE.RepeatWrapping;
+        }
         this._clearCanvas();
     };
 
@@ -224,9 +228,13 @@
         if (type === 'ring') {
             var count = clamp(L.count, 1, 36, 8);
             var span = clamp(L.span, 0.05, 1, 1);
+            // 环绕起点必须归一化到 [0,1)，否则从 u=0.5 起画一整圈时，
+            // 后半单元中心 u>1 会画到 canvas 外被裁掉 → 缺一部分。取模让它绕回。
+            var startU = ((u % 1) + 1) % 1;
             for (var i = 0; i < count; i++) {
+                var rawU = startU + span * (count === 1 ? 0 : i / count);
                 centers.push({
-                    u: u + span * (count === 1 ? 0 : i / count),
+                    u: ((rawU % 1) + 1) % 1,  // 归一化到 [0,1)，跨接缝的单元由 _drawUnit 补画
                     v: v,
                     // 环绕相位：一圈总共 2 个周期，均分给 count 个单元；
                     // 每个单元画 2/count 个周期，起始相位 = i·2/count，首尾正好衔接。
@@ -368,33 +376,45 @@
         var mirror = !!layer.mirror;
         var color = layer.color || '#2b5f8a';
         var method = layer.method || 'decal';
-
-        this.ctx.save();
-        this.ctx.translate(cx, cy);
-        this.ctx.rotate(rot * Math.PI / 180);
-        if (mirror) this.ctx.scale(-1, 1);
-        // 模板函数按基准尺寸 CANVAS_SIZE 绘制，再缩放到目标宽高 —— 宽高独立生效
-        this.ctx.translate(-w / 2, -h / 2);
-        this.ctx.scale(w / CANVAS_SIZE, h / CANVAS_SIZE);
-
         // 环绕连续纹样：phase=起始周期偏移，cyclesPerUnit=本单元周期数；非环绕时 undefined → 用默认值
         var drawPhase = phase || 0;
         var drawCycles = cyclesPerUnit == null ? 2 : cyclesPerUnit;
-        if (method === 'spray') {
-            // 喷花：半透明 + 轻微错位叠印，模拟喷雾的柔和边缘
-            this.ctx.globalAlpha = 0.55;
-            p.draw(this.ctx, CANVAS_SIZE, color, drawPhase, drawCycles);
-            this.ctx.globalAlpha = 0.35;
-            this.ctx.save();
-            this.ctx.translate(CANVAS_SIZE * 0.012, CANVAS_SIZE * 0.012);
-            p.draw(this.ctx, CANVAS_SIZE, color, drawPhase, drawCycles);
-            this.ctx.restore();
-        } else {
-            // 贴花转印 / 辊筒印花：清晰边界
-            this.ctx.globalAlpha = 1;
-            p.draw(this.ctx, CANVAS_SIZE, color, drawPhase, drawCycles);
+
+        // 在给定中心 x 画一个单元（绘制主体）
+        var self = this;
+        function drawAt(centerX) {
+            self.ctx.save();
+            self.ctx.translate(centerX, cy);
+            self.ctx.rotate(rot * Math.PI / 180);
+            if (mirror) self.ctx.scale(-1, 1);
+            // 模板函数按基准尺寸 CANVAS_SIZE 绘制，再缩放到目标宽高 —— 宽高独立生效
+            self.ctx.translate(-w / 2, -h / 2);
+            self.ctx.scale(w / CANVAS_SIZE, h / CANVAS_SIZE);
+            if (method === 'spray') {
+                // 喷花：半透明 + 轻微错位叠印，模拟喷雾的柔和边缘
+                self.ctx.globalAlpha = 0.55;
+                p.draw(self.ctx, CANVAS_SIZE, color, drawPhase, drawCycles);
+                self.ctx.globalAlpha = 0.35;
+                self.ctx.save();
+                self.ctx.translate(CANVAS_SIZE * 0.012, CANVAS_SIZE * 0.012);
+                p.draw(self.ctx, CANVAS_SIZE, color, drawPhase, drawCycles);
+                self.ctx.restore();
+            } else {
+                // 贴花转印 / 辊筒印花：清晰边界
+                self.ctx.globalAlpha = 1;
+                p.draw(self.ctx, CANVAS_SIZE, color, drawPhase, drawCycles);
+            }
+            self.ctx.restore();
         }
-        this.ctx.restore();
+
+        // 跨接缝补画：单元只要碰到画布左右边界，就在另一侧再画一份，
+        // 配合 texture.wrapS=RepeatWrapping，环绕一圈的花纹在 u=0/1 接缝处无缝衔接。
+        var halfW = w / 2;
+        drawAt(cx);
+        if (slotU != null) {
+            if (cx - halfW < 0) drawAt(cx + CANVAS_SIZE);
+            if (cx + halfW > CANVAS_SIZE) drawAt(cx - CANVAS_SIZE);
+        }
     };
 
     // 重绘所有图层
