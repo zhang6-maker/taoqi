@@ -1,0 +1,14 @@
+# 临时文件 / 测试脚本
+_*.js
+_*.py
+_*.fbx
+_tmp*
+
+# 系统文件
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 编辑器缓存
+*.swp
+*~
