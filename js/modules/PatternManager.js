@@ -243,6 +243,80 @@
         return centers;
     }
 
+    // 测量某 UV 高度 v 处，成型后的陶器相对球面 UV 的横向/纵向拉伸比。
+    // 原理：球面 UV 的 u 绕一圈、v 按 acos(y/R) 分布；拉坯只改顶点位置不改 UV。
+    // 于是在 UV 上等宽的花纹，贴到碗口(半径大)被拉宽、贴到碗身(母线短)被压扁。
+    // 这里从几何体真实顶点测出实际弧长比，画花纹时反向缩放即可抵消。
+    PatternManager.prototype._measureDistortion = function (v) {
+        var fallback = { lateral: 1, longi: 1 };
+        var mesh = this.engine && this.engine.clayMesh;
+        if (!mesh || !mesh.geometry) return fallback;
+        var geo = mesh.geometry;
+        var pos = geo.attributes && geo.attributes.position;
+        var uvA = geo.attributes && geo.attributes.uv;
+        if (!pos || !uvA || !uvA.count) return fallback;
+
+        // 只测一次并缓存（几何体顶点数 + 一个版本标记作为 key）
+        var cacheKey = pos.count + '_' + (geo.uuid || '');
+        if (this._distCache && this._distCache.key === cacheKey) {
+            return this._distCache.data;
+        }
+
+        // 收集每个顶点按 v 分桶（横向半径 + 高度）
+        var BANDS = 32;
+        var bandR = new Float32Array(BANDS);   // 各桶平均实际半径 sqrt(x²+z²)
+        var bandY = new Float32Array(BANDS);   // 各桶平均高度
+        var bandN = new Uint32Array(BANDS);
+        var i, b, vx, vy, vz, vu, vv, r;
+        for (i = 0; i < uvA.count; i++) {
+            vv = uvA.getY(i);
+            b = Math.floor(vv * BANDS);
+            if (b < 0) b = 0; if (b >= BANDS) b = BANDS - 1;
+            vx = pos.getX(i); vy = pos.getY(i); vz = pos.getZ(i);
+            r = Math.sqrt(vx * vx + vz * vz);
+            bandR[b] += r; bandY[b] += vy; bandN[b]++;
+        }
+        for (b = 0; b < BANDS; b++) {
+            if (bandN[b]) { bandR[b] /= bandN[b]; bandY[b] /= bandN[b]; }
+        }
+
+        // 每个桶：横向拉伸 = 实际半径 / 球面半径(sin(π(1-v)))
+        // 纵向拉伸 = 相邻桶实际弧长 / 球面弧长(π·Δv)
+        var data = [];
+        var dv = 1 / BANDS;
+        for (b = 0; b < BANDS; b++) {
+            var vvCenter = (b + 0.5) * dv;
+            var rSphere = Math.sin(Math.PI * (1 - vvCenter));
+            var lateral = rSphere > 0.02 ? bandR[b] / rSphere : 1;
+            // 纵向：用相邻桶的高度差 + 半径差算母线弧长
+            var longi = 1;
+            var bn = Math.min(BANDS - 1, b + 1);
+            if (bn > b && bandN[b] && bandN[bn]) {
+                var dR = bandR[bn] - bandR[b];
+                var dY = bandY[bn] - bandY[b];
+                var arcActual = Math.sqrt(dR * dR + dY * dY);
+                var arcSphere = Math.PI * dv; // 球面单位半径子午线弧长
+                longi = arcSphere > 0 ? arcActual / arcSphere : 1;
+            }
+            // 限位，避免极端值把花纹拉爆
+            lateral = Math.max(0.5, Math.min(2.0, lateral));
+            longi = Math.max(0.5, Math.min(2.0, longi));
+            data.push({ lateral: lateral, longi: longi });
+        }
+        this._distCache = { key: cacheKey, data: data };
+        return data;
+    };
+
+    // 取某 v 的畸变比（近似到最近桶）
+    PatternManager.prototype._distortionAt = function (v) {
+        var data = this._measureDistortion(v);
+        if (!data || !data.length) return { lateral: 1, longi: 1 };
+        var BANDS = data.length;
+        var b = Math.floor(v * BANDS);
+        if (b < 0) b = 0; if (b >= BANDS) b = BANDS - 1;
+        return data[b];
+    };
+
     // 画单个纹样单元（含旋转/镜像/工艺）
     PatternManager.prototype._drawUnit = function (layer, u, v) {
         var p = PATTERNS[layer.pattern];
@@ -250,6 +324,11 @@
 
         var w = clamp(layer.width, 0.01, 0.8, 0.15) * CANVAS_SIZE;
         var h = clamp(layer.height, 0.01, 0.8, 0.15) * CANVAS_SIZE;
+        // 逆畸变补偿：成型后 UV 沿用球面展开，碗口横向被拉宽、碗身纵向被压扁。
+        // 画的时候按落点 v 处的实际拉伸比反向缩放，贴上去正好抵消 → 花纹不变形。
+        var dist = this._distortionAt(v);
+        w = w / dist.lateral;
+        h = h / dist.longi;
         var cx = u * CANVAS_SIZE;
         var cy = (1 - v) * CANVAS_SIZE; // UV v 向上，canvas y 向下
         var rot = clamp(layer.rotation, -360, 360, 0);
@@ -284,6 +363,8 @@
 
     // 重绘所有图层
     PatternManager.prototype.render = function () {
+        // 几何体可能已变（拉坯成型/塑形），清掉畸变测量缓存重新测
+        this._distCache = null;
         this._clearCanvas();
         for (var i = 0; i < this.layers.length; i++) {
             var layer = this.layers[i];
