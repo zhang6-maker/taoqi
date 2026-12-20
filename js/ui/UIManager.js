@@ -1544,16 +1544,24 @@ class UIManager {
         preview.material.map = tex;
         preview.material.needsUpdate = true;
 
-        // 2. 大小：单个单元按 size，环绕/网格按整体缩放显示
-        let scale = opts.size * 2; // 平面是 1×1，size 是半径尺度
-        if (opts.layout.type !== 'single') scale = Math.max(scale, 0.6);
-        preview.scale.set(scale, scale, 1);
-
-        // 3. 旋转：绕表面法线
+        // 2. 旋转：绕表面法线
         const rotRad = opts.rotation * Math.PI / 180;
 
-        // 4. 位置：当前落点 → 陶器表面世界坐标
+        // 3. 位置：当前落点 → 陶器表面世界坐标
         const spot = this.dialogPreviewSpot || { u: 0.5, v: 0.5 };
+        // 4. 大小：预览贴片尺寸 = 花纹贴到碗面后的真实世界尺寸（所见即所得）。
+        // 用 patternManager 按落点测出的畸变比换算，确认后花纹不会再"变大"。
+        let scaleW = opts.size * 2, scaleH = opts.size * 2;
+        if (this.patternManager.getWorldSizeForUV) {
+            const ws = this.patternManager.getWorldSizeForUV(opts.size, spot.v);
+            scaleW = ws.width; scaleH = ws.height;
+        }
+        if (opts.layout.type !== 'single') {
+            scaleW = Math.max(scaleW, 0.6);
+            scaleH = Math.max(scaleH, 0.6);
+        }
+        preview.scale.set(scaleW, scaleH, 1);
+
         const placed = this._placePreviewAtUV(preview, spot.u, spot.v);
         // 叠加旋转（在朝向后绕法线转）
         if (placed && placed.normal) {

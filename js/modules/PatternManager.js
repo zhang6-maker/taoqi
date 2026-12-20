@@ -290,6 +290,7 @@
             var lateral = rSphere > 0.02 ? bandR[b] / rSphere : 1;
             // 纵向：用相邻桶的高度差 + 半径差算母线弧长
             var longi = 1;
+            var arcPerV = Math.PI; // 默认球面：v 0~1 对应弧长 π·R(R≈1)
             var bn = Math.min(BANDS - 1, b + 1);
             if (bn > b && bandN[b] && bandN[bn]) {
                 var dR = bandR[bn] - bandR[b];
@@ -297,11 +298,12 @@
                 var arcActual = Math.sqrt(dR * dR + dY * dY);
                 var arcSphere = Math.PI * dv; // 球面单位半径子午线弧长
                 longi = arcSphere > 0 ? arcActual / arcSphere : 1;
+                arcPerV = arcActual / dv; // 实际子午线总弧长(世界单位)
             }
             // 限位，避免极端值把花纹拉爆
             lateral = Math.max(0.5, Math.min(2.0, lateral));
             longi = Math.max(0.5, Math.min(2.0, longi));
-            data.push({ lateral: lateral, longi: longi });
+            data.push({ lateral: lateral, longi: longi, radius: bandR[b], arcPerV: arcPerV });
         }
         this._distCache = { key: cacheKey, data: data };
         return data;
@@ -315,6 +317,19 @@
         var b = Math.floor(v * BANDS);
         if (b < 0) b = 0; if (b >= BANDS) b = BANDS - 1;
         return data[b];
+    };
+
+    // 花纹贴到碗面后的实际世界尺寸（供预览贴片用，确保所见即所得）。
+    // 花纹在 UV 上画成 size/lateral × size/longi（已逆畸变补偿），
+    // 贴到碗上：u 方向占 2π·radius，v 方向占 arcPerV。
+    // 所以最终世界宽 = (size/lateral)·2π·radius，高 = (size/longi)·arcPerV。
+    PatternManager.prototype.getWorldSizeForUV = function (size, v) {
+        var d = this._distortionAt(v);
+        var radius = d.radius || 0.6;
+        var arcPerV = d.arcPerV || Math.PI;
+        var w = (size / (d.lateral || 1)) * 2 * Math.PI * radius;
+        var h = (size / (d.longi || 1)) * arcPerV;
+        return { width: w, height: h };
     };
 
     // 画单个纹样单元（含旋转/镜像/工艺）
