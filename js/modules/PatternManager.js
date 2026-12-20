@@ -404,6 +404,18 @@
         return true;
     };
 
+    // 生成单个纹样的透明背景 Canvas（供 3D 预览贴片用）
+    // 返回 canvas，纹样居中、背景透明
+    PatternManager.prototype.createPatternCanvas = function (key, color, size) {
+        size = size || 256;
+        var cv = document.createElement('canvas');
+        cv.width = size; cv.height = size;
+        var ctx = cv.getContext('2d');
+        // 透明背景（不 fillRect）
+        this.drawPatternToCanvas(ctx, key, color, 0, 0, size);
+        return cv;
+    };
+
     global.THREE.PatternManager = PatternManager;
 
     if (typeof module !== 'undefined' && module.exports) {

@@ -773,7 +773,11 @@
                             <input type="range" id="stampSize" min="0.05" max="0.4" step="0.01" value="0.12">
                             <span class="slider-value" id="stampSizeValue">0.12</span>
                         </div>
-                        <div style="font-size:11px;color:#666;">鼠标移到陶器上看位置，点击印上，可连续盖</div>
+                        <div style="font-size:11px;color:#666;margin-bottom:8px;">鼠标移到陶器上就能看见半透明预设，移动找位置；点“确认印花”固定，点“取消”消失。</div>
+                        <div style="display:flex;gap:8px;">
+                            <button class="action-btn primary-btn" id="stampConfirmBtn" style="flex:1;">✅ 确认印花</button>
+                            <button class="action-btn secondary-btn" id="stampCancelBtn" style="flex:1;">❌ 取消</button>
+                        </div>
                     </div>
 
                     <!-- 图层列表 -->

@@ -18,6 +18,8 @@ class UIManager {
             ? new THREE.PatternManager(engine) : null;
         this.stampMode = false;      // 盖章模式：点陶器表面直接印花纹
         this.stampPreview = null;    // 盖章预览贴片
+        this.stampPending = null;    // 待确认的预览位置（UV+世界点+法线）
+        this.stampPinned = false;    // 是否已点击定位等待确认
         this.editingLayerIndex = -1; // 正在拖动编辑的图层索引（-1=无）
         this.layerHandle = null;     // 图层拖动手柄（3D 贴片）
         this._draggingLayer = false;
@@ -695,6 +697,11 @@ class UIManager {
                 if (l) l.textContent = stampSize.value;
             });
         }
+
+        const stampConfirm = document.getElementById('stampConfirmBtn');
+        if (stampConfirm) stampConfirm.addEventListener('click', () => this.confirmStamp());
+        const stampCancel = document.getElementById('stampCancelBtn');
+        if (stampCancel) stampCancel.addEventListener('click', () => this.cancelStamp());
 
         const clearBtn = document.getElementById('clearPatternBtn');
         if (clearBtn) clearBtn.addEventListener('click', () => this.clearPattern());
@@ -1465,6 +1472,10 @@ class UIManager {
             card.onclick = () => {
                 hidden.value = key;
                 self._renderGalleryInto(galleryId, hiddenId, colorId);
+                // 盖章画廊选纹样 → 立即刷新陶器上的半透明预览
+                if (galleryId === 'stampPatternGallery' && self.stampMode) {
+                    self._refreshStampPreviewTexture();
+                }
             };
             gallery.appendChild(card);
         });
@@ -1528,22 +1539,40 @@ class UIManager {
         }
         if (params) params.style.display = this.stampMode ? 'block' : 'none';
         if (this.stampMode) this._renderStampGallery();
-        if (!this.stampMode) this._hideStampPreview();
+        if (!this.stampMode) {
+            this._hideStampPreview();
+            this.stampPending = null;
+            this.stampPinned = false;
+        }
     }
 
-    // 在陶器表面建立盖章预览贴片（一个半透明圆片跟随鼠标）
+    // 在陶器表面建立盖章预览贴片（贴真实纹样的半透明平面，跟随鼠标）
+    // 预览纹样随选择变化，用 _refreshStampPreviewTexture 更新
     _ensureStampPreview() {
         if (this.stampPreview) return this.stampPreview;
-        const geo = new THREE.CircleGeometry(0.12, 32);
+        const geo = new THREE.PlaneGeometry(1, 1);
         const mat = new THREE.MeshBasicMaterial({
-            color: 0x2b5f8a, transparent: true, opacity: 0.45,
-            side: THREE.DoubleSide, depthWrite: false
+            transparent: true, opacity: 0.7,
+            side: THREE.DoubleSide, depthWrite: false, depthTest: false
         });
         const mesh = new THREE.Mesh(geo, mat);
         mesh.renderOrder = 999;
         this.engine.scene.add(mesh);
         this.stampPreview = mesh;
+        this._refreshStampPreviewTexture();
         return mesh;
+    }
+
+    // 按当前选中的纹样/颜色重建预览贴片纹理
+    _refreshStampPreviewTexture() {
+        if (!this.stampPreview || !this.patternManager) return;
+        const key = this._val('stampPatternType', 'plum');
+        const color = this._val('patternColor', '#2b5f8a');
+        const cv = this.patternManager.createPatternCanvas(key, color, 256);
+        const tex = new THREE.CanvasTexture(cv);
+        if (this.stampPreview.material.map) this.stampPreview.material.map.dispose();
+        this.stampPreview.material.map = tex;
+        this.stampPreview.material.needsUpdate = true;
     }
 
     _hideStampPreview() {
@@ -1565,41 +1594,70 @@ class UIManager {
     }
 
     // 盖章交互：鼠标移动预览，点击印上
+    // 确认印花：把当前 pending 的半透明预览固定成正式花纹图层
+    confirmStamp() {
+        if (!this.stampMode || !this.stampPending || !this.patternManager) {
+            alert('请先把鼠标移到陶器上并点击定位');
+            return;
+        }
+        const sz = parseFloat(this._val('stampSize', 0.12));
+        this.patternManager.addLayer({
+            pattern: this._val('stampPatternType', 'plum'),
+            method: 'decal',
+            color: this._val('patternColor', '#2b5f8a'),
+            u: this.stampPending.u, v: this.stampPending.v,
+            width: sz, height: sz,
+            rotation: 0, mirror: false,
+            layout: { type: 'single' }
+        });
+        this._renderPatternLayerList();
+        // 连续盖章：固定后清空 pending，预览继续跟随鼠标，可再点确认盖下一个
+        this.stampPending = null;
+        this.stampPinned = false;
+    }
+
+    // 取消印花：半透明预览消失，pending 清空
+    cancelStamp() {
+        this.stampPending = null;
+        this.stampPinned = false;
+        this._hideStampPreview();
+    }
+
     _setupStampInteraction() {
         const canvas = document.getElementById('designCanvas');
         if (!canvas) return;
         const self = this;
+        // 鼠标移动：半透明真实纹样预览跟随陶器表面（确认前可一直移动）
         canvas.addEventListener('mousemove', function (e) {
             if (!self.stampMode) return;
             const hit = self._raycastClay(e);
-            if (!hit) { self._hideStampPreview(); return; }
+            if (!hit) {
+                // 已钉住(pending)时移出陶器仍保留预览，否则隐藏
+                if (!self.stampPending) self._hideStampPreview();
+                return;
+            }
             const preview = self._ensureStampPreview();
             preview.visible = true;
             preview.position.copy(hit.point);
-            // 贴片朝向表面法线（世界空间）
-            const n = hit.face && hit.face.normal ? hit.face.normal.clone() : new THREE.Vector3(0,1,0);
+            const n = hit.face && hit.face.normal ? hit.face.normal.clone() : new THREE.Vector3(0, 1, 0);
             n.transformDirection(self.engine.clayMesh.matrixWorld);
-            preview.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), n);
+            preview.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
             const sz = parseFloat(self._val('stampSize', 0.12));
-            preview.scale.setScalar(sz / 0.12);
-            const col = self._val('patternColor', '#2b5f8a');
-            preview.material.color.set(col);
+            preview.scale.set(sz, sz, 1);
+            // 记录当前 pending 位置（UV + 世界点 + 法线），供确认按钮用
+            self.stampPending = {
+                u: hit.uv ? hit.uv.x : 0.5,
+                v: hit.uv ? hit.uv.y : 0.5,
+                point: hit.point.clone(),
+                normal: n.clone()
+            };
         });
+        // 点击陶器：钉住预览（不再直接添加），提示用户确认或取消
         canvas.addEventListener('click', function (e) {
             if (!self.stampMode) return;
             const hit = self._raycastClay(e);
-            if (!hit || !hit.uv) return;
-            const sz = parseFloat(self._val('stampSize', 0.12));
-            self.patternManager.addLayer({
-                pattern: self._val('stampPatternType', 'plum'),
-                method: 'decal',
-                color: self._val('patternColor', '#2b5f8a'),
-                u: hit.uv.x, v: hit.uv.y,
-                width: sz, height: sz,
-                rotation: 0, mirror: false,
-                layout: { type: 'single' }
-            });
-            self._renderPatternLayerList();
+            if (!hit) return;
+            self.stampPinned = true; // 已点击定位，等待确认
         });
     }
 
