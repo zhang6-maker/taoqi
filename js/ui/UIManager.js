@@ -12,7 +12,12 @@ class UIManager {
         this.brushHardness = 0.5;
         this.glazeGloss = 0.8;
         this.glazeColor = '#ffffff';
-        
+
+        // 花纹装饰系统（贴花转印/喷花/辊筒印花）
+        this.patternManager = (typeof THREE !== 'undefined' && THREE.PatternManager)
+            ? new THREE.PatternManager(engine) : null;
+        this.patternPickMode = false; // 取点模式：下一次点陶器表面定位花纹
+
         this.selectedObject = null;
         
         this._initializeEventListeners();
@@ -49,6 +54,8 @@ class UIManager {
         this._setupWheelControls();
         this._setupClayControls();
         this._setupGlazeControls();
+        this._setupPatternControls();
+        this._setupPatternPick();
         this._setupFiringControls();
         this._setupOperationModeControls();
         this._setupExportControls();
@@ -617,7 +624,50 @@ class UIManager {
             clearGlazeBtn.addEventListener('click', () => this.clearGlaze());
         }
     }
-    
+
+    _setupPatternControls() {
+        const scaleSlider = document.getElementById('patternScale');
+        if (scaleSlider) {
+            scaleSlider.addEventListener('input', (e) => {
+                const v = parseInt(e.target.value, 10);
+                const label = document.getElementById('patternScaleValue');
+                if (label) label.textContent = v;
+            });
+        }
+
+        const methodSel = document.getElementById('patternMethod');
+        const hint = document.getElementById('patternHint');
+        if (methodSel && hint) {
+            const updateHint = () => {
+                const m = methodSel.value;
+                hint.textContent = m === 'roller'
+                    ? '辊筒印花：直接点“应用花纹”，纹样沿圆周重复滚印一圈。'
+                    : '贴花转印/喷花：先点“取点”，再点陶器表面定位花纹中心。';
+            };
+            methodSel.addEventListener('change', updateHint);
+            updateHint();
+        }
+
+        const applyBtn = document.getElementById('applyPatternBtn');
+        if (applyBtn) {
+            applyBtn.addEventListener('click', () => this.applyPattern());
+        }
+
+        const pickBtn = document.getElementById('patternPickPointBtn');
+        if (pickBtn) {
+            pickBtn.addEventListener('click', () => {
+                this.patternPickMode = !this.patternPickMode;
+                pickBtn.textContent = this.patternPickMode ? '🎯 取点中…' : '🎯 取点';
+                pickBtn.classList.toggle('active', this.patternPickMode);
+            });
+        }
+
+        const clearBtn = document.getElementById('clearPatternBtn');
+        if (clearBtn) {
+            clearBtn.addEventListener('click', () => this.clearPattern());
+        }
+    }
+
     _setupFiringControls() {
         const presetButtons = document.querySelectorAll('.preset-btn[data-preset]');
         presetButtons.forEach(btn => {
@@ -725,6 +775,7 @@ class UIManager {
         const clayProperties = document.getElementById('clayProperties');
         const decorationTools = document.getElementById('decorationTools');
         const glazeControls = document.getElementById('glazeControls');
+        const patternControls = document.getElementById('patternControls');
         const firingPresets = document.getElementById('firingPresets');
         const firingControls = document.getElementById('firingControls');
         const firingStatus = document.getElementById('firingStatus');
@@ -740,6 +791,7 @@ class UIManager {
             if (clayProperties) clayProperties.classList.add('hidden');
             if (decorationTools) decorationTools.classList.add('hidden');
             if (glazeControls) glazeControls.classList.remove('hidden');
+            if (patternControls) patternControls.classList.remove('hidden');
             if (firingPresets) firingPresets.classList.remove('hidden');
             if (firingControls) firingControls.classList.remove('hidden');
             if (firingStatus) firingStatus.classList.remove('hidden');
@@ -772,6 +824,7 @@ class UIManager {
             if (clayProperties) clayProperties.classList.remove('hidden');
             if (decorationTools) decorationTools.classList.remove('hidden');
             if (glazeControls) glazeControls.classList.add('hidden');
+            if (patternControls) patternControls.classList.add('hidden');
             if (firingPresets) firingPresets.classList.add('hidden');
             if (firingControls) firingControls.classList.add('hidden');
             if (firingStatus) firingStatus.classList.add('hidden');
@@ -1288,6 +1341,84 @@ class UIManager {
     clearGlaze() {
         if (confirm('确定要清除所有釉色吗？此操作不可撤销。')) {
             this.engine.clearGlaze();
+        }
+    }
+
+    // ---- 花纹装饰 ----
+    _getPatternParams() {
+        const typeEl = document.getElementById('patternType');
+        const methodEl = document.getElementById('patternMethod');
+        const colorEl = document.getElementById('patternColor');
+        const scaleEl = document.getElementById('patternScale');
+        return {
+            type: typeEl ? typeEl.value : 'plum',
+            method: methodEl ? methodEl.value : 'decal',
+            color: colorEl ? colorEl.value : '#2b5f8a',
+            scale: scaleEl ? parseInt(scaleEl.value, 10) : 4
+        };
+    }
+
+    // 应用花纹：辊筒印花直接执行；贴花/喷花需要先取点
+    applyPattern() {
+        if (!this.patternManager) {
+            alert('花纹系统未加载，请刷新页面重试');
+            return;
+        }
+        const p = this._getPatternParams();
+        if (p.method === 'roller') {
+            const repeats = Math.max(1, Math.round(p.scale));
+            const v = (this.patternPoint && this.patternPoint.v != null) ? this.patternPoint.v : 0.45;
+            this.patternManager.applyRoller(p.type, v, repeats, p.color);
+            return;
+        }
+        // 贴花/喷花：没有取点就用默认中心
+        const pt = this.patternPoint || { u: 0.5, v: 0.5 };
+        const scale = p.scale / 18; // 1..12 -> 0.055..0.67
+        if (p.method === 'spray') {
+            this.patternManager.applySpray(p.type, pt.u, pt.v, scale, p.color);
+        } else {
+            this.patternManager.applyDecal(p.type, pt.u, pt.v, scale, p.color);
+        }
+        // 应用一次后清除取点，避免下次误用
+        this.patternPoint = null;
+    }
+
+    // 取点模式：下一次点击陶器表面，记录 UV 位置
+    _setupPatternPick() {
+        const canvas = document.getElementById('designCanvas');
+        if (!canvas || !this.engine || !this.engine.camera) return;
+        const self = this;
+        canvas.addEventListener('click', function (e) {
+            if (!self.patternPickMode) return;
+            const mesh = self.engine.clayMesh;
+            if (!mesh) return;
+            const rect = canvas.getBoundingClientRect();
+            const mouse = new THREE.Vector2(
+                ((e.clientX - rect.left) / rect.width) * 2 - 1,
+                -((e.clientY - rect.top) / rect.height) * 2 + 1
+            );
+            const raycaster = new THREE.Raycaster();
+            raycaster.setFromCamera(mouse, self.engine.camera);
+            const hits = raycaster.intersectObject(mesh, false);
+            if (hits.length > 0 && hits[0].uv) {
+                self.patternPoint = { u: hits[0].uv.x, v: hits[0].uv.y };
+                self.patternPickMode = false;
+                const pickBtn = document.getElementById('patternPickPointBtn');
+                if (pickBtn) {
+                    pickBtn.textContent = '🎯 取点';
+                    pickBtn.classList.remove('active');
+                }
+                console.log('花纹取点 UV:', self.patternPoint);
+            } else {
+                console.log('未命中陶器表面，取点失败');
+            }
+        });
+    }
+
+    clearPattern() {
+        if (!this.patternManager) return;
+        if (confirm('确定要清除所有花纹吗？')) {
+            this.patternManager.clear();
         }
     }
     
