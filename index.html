@@ -598,6 +598,73 @@
                     </div>
                 </div>
 
+                <!-- 添加花纹弹窗（和添加装饰同款） -->
+                <div id="addPatternPanel" style="display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,0.2); z-index: 1000; min-width: 320px;">
+                    <h3>添加花纹</h3>
+                    <div style="margin: 10px 0;">
+                        <label>纹样: </label>
+                        <select id="dlgPatternType" style="width:100%;padding:6px;margin-top:4px;">
+                            <option value="plum">梅花纹</option>
+                            <option value="lotus">莲花纹</option>
+                            <option value="meander">回纹</option>
+                            <option value="scroll">卷草纹</option>
+                            <option value="wave">水波纹</option>
+                            <option value="medallion">团花纹</option>
+                        </select>
+                    </div>
+                    <div style="margin: 10px 0;">
+                        <label>工艺: </label>
+                        <select id="dlgPatternMethod" style="width:100%;padding:6px;margin-top:4px;">
+                            <option value="decal">贴花转印</option>
+                            <option value="spray">喷花</option>
+                            <option value="roller">辊筒印花</option>
+                        </select>
+                    </div>
+                    <div style="margin: 10px 0;">
+                        <label>颜色: </label>
+                        <input type="color" id="dlgPatternColor" value="#2b5f8a" style="width:100%;height:34px;border:none;border-radius:6px;cursor:pointer;margin-top:4px;">
+                    </div>
+                    <div style="margin: 10px 0;">
+                        <label>大小: </label>
+                        <input type="range" id="dlgPatternSize" min="0.05" max="0.4" step="0.01" value="0.15">
+                        <span id="dlgPatternSizeValue">0.15</span>
+                    </div>
+                    <div style="margin: 10px 0;">
+                        <label>排列: </label>
+                        <select id="dlgPatternLayout" style="width:100%;padding:6px;margin-top:4px;">
+                            <option value="single">单个</option>
+                            <option value="ring">环绕一圈</option>
+                            <option value="grid">网格阵列</option>
+                        </select>
+                    </div>
+                    <div id="dlgPatternCountRow" style="margin:10px 0;display:none;">
+                        <label>数量: </label>
+                        <input type="range" id="dlgPatternCount" min="2" max="16" step="1" value="8">
+                        <span id="dlgPatternCountValue">8</span>
+                    </div>
+                    <div id="dlgPatternGridRow" style="display:none;">
+                        <div style="margin:10px 0;">
+                            <label>列 × 行: </label>
+                            <input type="range" id="dlgPatternCols" min="1" max="6" step="1" value="3"> <span id="dlgPatternColsValue">3</span>
+                            ×
+                            <input type="range" id="dlgPatternRows" min="1" max="6" step="1" value="3"> <span id="dlgPatternRowsValue">3</span>
+                        </div>
+                    </div>
+                    <div style="margin:10px 0;">
+                        <label>旋转: </label>
+                        <input type="range" id="dlgPatternRotation" min="-180" max="180" step="15" value="0">
+                        <span id="dlgPatternRotationValue">0</span>
+                    </div>
+                    <div style="margin-top:20px;display:flex;gap:10px;flex-wrap:wrap;">
+                        <button id="confirmAddPatternBtn">确认添加</button>
+                        <button id="cancelAddPatternBtn">取消</button>
+                    </div>
+                    <div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;">
+                        <button id="undoLastPatternBtn">↩️ 撤销花纹</button>
+                        <button id="deleteLastPatternBtn">🗑️ 删除花纹</button>
+                    </div>
+                </div>
+
                 <div class="control-section hidden" id="glazeControls">
                     <div class="section-title">
                         <span class="section-icon">🎨</span>
@@ -689,130 +756,43 @@
                         <span class="section-icon">🎨</span>
                         花纹装饰
                     </div>
-
-                    <!-- 模板 / 工艺 -->
-                    <div class="slider-group" style="margin-bottom:10px;">
-                        <div class="slider-label"><span>花纹模板</span></div>
-                        <select id="patternType" class="select-control">
-                            <option value="plum">梅花纹</option>
-                            <option value="lotus">莲花纹</option>
-                            <option value="meander">回纹</option>
-                            <option value="scroll">卷草纹</option>
-                            <option value="wave">水波纹</option>
-                            <option value="medallion">团花纹</option>
-                        </select>
+                    <div style="font-size:12px;color:#666;margin-bottom:12px;line-height:1.5;">
+                        和添加装饰一样：点“添加花纹”选纹样和大小，或在陶器上直接盖章。
                     </div>
-                    <div class="slider-group" style="margin-bottom:10px;">
-                        <div class="slider-label"><span>装饰工艺</span></div>
-                        <select id="patternMethod" class="select-control">
-                            <option value="decal">贴花转印</option>
-                            <option value="spray">喷花</option>
-                            <option value="roller">辊筒印花</option>
-                        </select>
-                    </div>
-                    <div class="slider-group" style="margin-bottom:10px;">
-                        <div class="slider-label"><span>花纹颜色</span></div>
-                        <input type="color" id="patternColor" value="#2b5f8a" style="width:100%;height:34px;border:none;border-radius:6px;cursor:pointer;">
-                    </div>
-
-                    <!-- 位置：数值 + 取点 -->
-                    <div style="font-size:12px;font-weight:bold;margin:12px 0 6px;">位置</div>
-                    <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
-                        <span style="font-size:12px;width:24px;">U</span>
-                        <input type="range" id="patternU" class="slider" min="0" max="1" step="0.01" value="0.5" style="flex:1;">
-                        <input type="number" id="patternUNum" min="0" max="1" step="0.01" value="0.50" style="width:58px;font-size:12px;">
-                    </div>
-                    <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
-                        <span style="font-size:12px;width:24px;">V</span>
-                        <input type="range" id="patternV" class="slider" min="0" max="1" step="0.01" value="0.5" style="flex:1;">
-                        <input type="number" id="patternVNum" min="0" max="1" step="0.01" value="0.50" style="width:58px;font-size:12px;">
-                    </div>
-                    <div style="font-size:11px;color:#666;margin-bottom:6px;">U = 圆周角度 (0~1)，V = 高度 (0~1)</div>
-                    <button class="action-btn secondary-btn" id="patternPickPointBtn" style="width:100%;margin-bottom:8px;">
-                        🎯 点此后再点陶器表面取位置
+                    <button class="action-btn primary-btn" id="showAddPatternPanelBtn" style="width:100%;margin-bottom:8px;">
+                        ➕ 添加花纹
+                    </button>
+                    <button class="action-btn secondary-btn" id="stampModeBtn" style="width:100%;margin-bottom:12px;">
+                        🎯 开启盖章模式（点陶器直接印）
                     </button>
 
-                    <!-- 大小：宽高独立 -->
-                    <div style="font-size:12px;font-weight:bold;margin:12px 0 6px;">大小</div>
-                    <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
-                        <span style="font-size:12px;width:24px;">宽</span>
-                        <input type="range" id="patternWidth" class="slider" min="0.02" max="0.6" step="0.01" value="0.15" style="flex:1;">
-                        <span class="slider-value" id="patternWidthVal" style="width:44px;text-align:right;">0.15</span>
-                    </div>
-                    <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
-                        <span style="font-size:12px;width:24px;">高</span>
-                        <input type="range" id="patternHeight" class="slider" min="0.02" max="0.6" step="0.01" value="0.15" style="flex:1;">
-                        <span class="slider-value" id="patternHeightVal" style="width:44px;text-align:right;">0.15</span>
-                    </div>
-
-                    <!-- 排列方式 -->
-                    <div style="font-size:12px;font-weight:bold;margin:12px 0 6px;">排列方式</div>
-                    <div class="slider-group" style="margin-bottom:8px;">
-                        <select id="patternLayout" class="select-control">
-                            <option value="single">单个</option>
-                            <option value="ring">环绕阵列</option>
-                            <option value="grid">网格阵列</option>
-                        </select>
-                    </div>
-                    <div id="patternLayoutParams">
-                        <!-- 环绕阵列参数 -->
-                        <div id="patternRingParams" style="display:none;">
-                            <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
-                                <span style="font-size:12px;width:44px;">数量</span>
-                                <input type="range" id="patternCount" class="slider" min="1" max="24" step="1" value="8" style="flex:1;">
-                                <span class="slider-value" id="patternCountVal" style="width:32px;">8</span>
-                            </div>
-                            <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
-                                <span style="font-size:12px;width:44px;">跨度</span>
-                                <input type="range" id="patternSpan" class="slider" min="0.1" max="1" step="0.05" value="1" style="flex:1;">
-                                <span class="slider-value" id="patternSpanVal" style="width:32px;">1.0</span>
-                            </div>
+                    <!-- 盖章模式的快速参数 -->
+                    <div id="stampQuickParams" style="display:none;margin-bottom:12px;padding:10px;border:1px solid #ddd;border-radius:6px;">
+                        <div style="font-size:12px;font-weight:bold;margin-bottom:6px;">盖章设置</div>
+                        <div style="margin-bottom:6px;">
+                            <label style="font-size:12px;">纹样 </label>
+                            <select id="stampPatternType" class="select-control" style="width:100%;padding:5px;">
+                                <option value="plum">梅花纹</option>
+                                <option value="lotus">莲花纹</option>
+                                <option value="meander">回纹</option>
+                                <option value="scroll">卷草纹</option>
+                                <option value="wave">水波纹</option>
+                                <option value="medallion">团花纹</option>
+                            </select>
                         </div>
-                        <!-- 网格阵列参数 -->
-                        <div id="patternGridParams" style="display:none;">
-                            <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
-                                <span style="font-size:12px;width:44px;">列</span>
-                                <input type="range" id="patternCols" class="slider" min="1" max="12" step="1" value="3" style="flex:1;">
-                                <span class="slider-value" id="patternColsVal" style="width:32px;">3</span>
-                            </div>
-                            <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
-                                <span style="font-size:12px;width:44px;">行</span>
-                                <input type="range" id="patternRows" class="slider" min="1" max="12" step="1" value="3" style="flex:1;">
-                                <span class="slider-value" id="patternRowsVal" style="width:32px;">3</span>
-                            </div>
-                            <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
-                                <span style="font-size:12px;width:44px;">横距</span>
-                                <input type="range" id="patternSpacingU" class="slider" min="0.02" max="0.5" step="0.01" value="0.12" style="flex:1;">
-                                <span class="slider-value" id="patternSpacingUVal" style="width:32px;">.12</span>
-                            </div>
-                            <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
-                                <span style="font-size:12px;width:44px;">纵距</span>
-                                <input type="range" id="patternSpacingV" class="slider" min="0.02" max="0.5" step="0.01" value="0.12" style="flex:1;">
-                                <span class="slider-value" id="patternSpacingVVal" style="width:32px;">.12</span>
-                            </div>
+                        <div style="margin-bottom:6px;">
+                            <label style="font-size:12px;">大小 </label>
+                            <input type="range" id="stampSize" min="0.05" max="0.4" step="0.01" value="0.12">
+                            <span class="slider-value" id="stampSizeValue">0.12</span>
                         </div>
+                        <div style="font-size:11px;color:#666;">鼠标移到陶器上看位置，点击印上，可连续盖</div>
                     </div>
-
-                    <!-- 旋转 / 镜像 -->
-                    <div style="display:flex;gap:8px;align-items:center;margin:10px 0;">
-                        <span style="font-size:12px;width:44px;">旋转</span>
-                        <input type="range" id="patternRotation" class="slider" min="-180" max="180" step="5" value="0" style="flex:1;">
-                        <span class="slider-value" id="patternRotationVal" style="width:40px;text-align:right;">0°</span>
-                    </div>
-                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:10px;cursor:pointer;">
-                        <input type="checkbox" id="patternMirror" style="cursor:pointer;"> 水平镜像
-                    </label>
-
-                    <button class="action-btn primary-btn" id="applyPatternBtn" style="width:100%;margin-bottom:8px;">
-                        ➕ 添加花纹图层
-                    </button>
 
                     <!-- 图层列表 -->
-                    <div style="font-size:12px;font-weight:bold;margin:12px 0 6px;">花纹图层 <span id="patternLayerCount" style="color:#888;">(0)</span></div>
+                    <div style="font-size:12px;font-weight:bold;margin:12px 0 6px;">已添加的花纹 <span id="patternLayerCount" style="color:#888;">(0)</span></div>
                     <div id="patternLayerList" style="max-height:150px;overflow-y:auto;border:1px solid #ddd;border-radius:6px;padding:4px;margin-bottom:8px;">
                         <div style="font-size:11px;color:#999;padding:8px;text-align:center;">还没有花纹，添加一个</div>
                     </div>
-
                     <button class="action-btn secondary-btn" id="clearPatternBtn" style="width:100%;">
                         🗑️ 清除全部花纹
                     </button>
