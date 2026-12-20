@@ -30,9 +30,21 @@ class UIManager {
         this.patternPreview = false; // 花纹模型预览（临时隐藏窑炉）
 
         this.selectedObject = null;
-        
+
+        // 花纹弹窗原本嵌在 .control-panel 内，该容器有 backdrop-filter 会创建包含块，
+        // 导致内部 position:fixed 相对左栏(320px)而非视口定位 → 弹窗溢出被切。
+        // 把它移到 body 下，fixed 就相对视口，right:24px 正常生效。
+        this._detachPatternPanelToBody();
+
         this._initializeEventListeners();
         this._setupUIControls();
+    }
+
+    _detachPatternPanelToBody() {
+        const panel = document.getElementById('addPatternPanel');
+        if (panel && panel.parentElement !== document.body) {
+            document.body.appendChild(panel);
+        }
     }
     
     _initializeEventListeners() {
