@@ -626,46 +626,70 @@ class UIManager {
     }
 
     _setupPatternControls() {
-        const scaleSlider = document.getElementById('patternScale');
-        if (scaleSlider) {
-            scaleSlider.addEventListener('input', (e) => {
-                const v = parseInt(e.target.value, 10);
-                const label = document.getElementById('patternScaleValue');
-                if (label) label.textContent = v;
+        const self = this;
+
+        // 滑块 → 数值标签联动（通用）
+        function bindSlider(id, valId, fmt) {
+            const s = document.getElementById(id);
+            const label = document.getElementById(valId);
+            if (!s) return;
+            const upd = () => { if (label) label.textContent = fmt ? fmt(s.value) : s.value; };
+            s.addEventListener('input', upd);
+            upd();
+        }
+        bindSlider('patternWidth', 'patternWidthVal');
+        bindSlider('patternHeight', 'patternHeightVal');
+        bindSlider('patternCount', 'patternCountVal');
+        bindSlider('patternSpan', 'patternSpanVal', v => Number(v).toFixed(1));
+        bindSlider('patternCols', 'patternColsVal');
+        bindSlider('patternRows', 'patternRowsVal');
+        bindSlider('patternSpacingU', 'patternSpacingUVal', v => Number(v).toFixed(2).replace(/^0/, ''));
+        bindSlider('patternSpacingV', 'patternSpacingVVal', v => Number(v).toFixed(2).replace(/^0/, ''));
+        bindSlider('patternRotation', 'patternRotationVal', v => v + '°');
+
+        // U/V 滑块 ↔ 数值框双向同步
+        function bindCoord(sliderId, numId) {
+            const s = document.getElementById(sliderId);
+            const n = document.getElementById(numId);
+            if (!s || !n) return;
+            s.addEventListener('input', () => { n.value = Number(s.value).toFixed(2); });
+            n.addEventListener('change', () => {
+                let v = Number(n.value);
+                if (!isFinite(v)) v = 0;
+                v = Math.max(0, Math.min(1, v));
+                n.value = v.toFixed(2);
+                s.value = v;
             });
         }
+        bindCoord('patternU', 'patternUNum');
+        bindCoord('patternV', 'patternVNum');
 
-        const methodSel = document.getElementById('patternMethod');
-        const hint = document.getElementById('patternHint');
-        if (methodSel && hint) {
-            const updateHint = () => {
-                const m = methodSel.value;
-                hint.textContent = m === 'roller'
-                    ? '辊筒印花：直接点“应用花纹”，纹样沿圆周重复滚印一圈。'
-                    : '贴花转印/喷花：先点“取点”，再点陶器表面定位花纹中心。';
-            };
-            methodSel.addEventListener('change', updateHint);
-            updateHint();
+        // 排列方式切换：显示对应参数
+        const layoutSel = document.getElementById('patternLayout');
+        const ringParams = document.getElementById('patternRingParams');
+        const gridParams = document.getElementById('patternGridParams');
+        function updateLayoutParams() {
+            const t = layoutSel ? layoutSel.value : 'single';
+            if (ringParams) ringParams.style.display = (t === 'ring') ? 'block' : 'none';
+            if (gridParams) gridParams.style.display = (t === 'grid') ? 'block' : 'none';
         }
+        if (layoutSel) layoutSel.addEventListener('change', updateLayoutParams);
+        updateLayoutParams();
 
         const applyBtn = document.getElementById('applyPatternBtn');
-        if (applyBtn) {
-            applyBtn.addEventListener('click', () => this.applyPattern());
-        }
+        if (applyBtn) applyBtn.addEventListener('click', () => this.applyPattern());
 
         const pickBtn = document.getElementById('patternPickPointBtn');
         if (pickBtn) {
             pickBtn.addEventListener('click', () => {
                 this.patternPickMode = !this.patternPickMode;
-                pickBtn.textContent = this.patternPickMode ? '🎯 取点中…' : '🎯 取点';
+                pickBtn.textContent = this.patternPickMode ? '🎯 取点中…（点击陶器表面）' : '🎯 点此后再点陶器表面取位置';
                 pickBtn.classList.toggle('active', this.patternPickMode);
             });
         }
 
         const clearBtn = document.getElementById('clearPatternBtn');
-        if (clearBtn) {
-            clearBtn.addEventListener('click', () => this.clearPattern());
-        }
+        if (clearBtn) clearBtn.addEventListener('click', () => this.clearPattern());
     }
 
     _setupFiringControls() {
@@ -792,6 +816,7 @@ class UIManager {
             if (decorationTools) decorationTools.classList.add('hidden');
             if (glazeControls) glazeControls.classList.remove('hidden');
             if (patternControls) patternControls.classList.remove('hidden');
+            if (this._renderPatternLayerList) this._renderPatternLayerList();
             if (firingPresets) firingPresets.classList.remove('hidden');
             if (firingControls) firingControls.classList.remove('hidden');
             if (firingStatus) firingStatus.classList.remove('hidden');
@@ -1344,46 +1369,100 @@ class UIManager {
         }
     }
 
-    // ---- 花纹装饰 ----
-    _getPatternParams() {
-        const typeEl = document.getElementById('patternType');
-        const methodEl = document.getElementById('patternMethod');
-        const colorEl = document.getElementById('patternColor');
-        const scaleEl = document.getElementById('patternScale');
+    // ---- 花纹装饰（图层式）----
+    _val(id, def) {
+        const e = document.getElementById(id);
+        return e ? e.value : def;
+    }
+
+    _getPatternOptions() {
+        const layoutType = this._val('patternLayout', 'single');
+        let layout = { type: layoutType };
+        if (layoutType === 'ring') {
+            layout.count = parseInt(this._val('patternCount', 8), 10);
+            layout.span = parseFloat(this._val('patternSpan', 1));
+        } else if (layoutType === 'grid') {
+            layout.cols = parseInt(this._val('patternCols', 3), 10);
+            layout.rows = parseInt(this._val('patternRows', 3), 10);
+            layout.spacingU = parseFloat(this._val('patternSpacingU', 0.12));
+            layout.spacingV = parseFloat(this._val('patternSpacingV', 0.12));
+        }
         return {
-            type: typeEl ? typeEl.value : 'plum',
-            method: methodEl ? methodEl.value : 'decal',
-            color: colorEl ? colorEl.value : '#2b5f8a',
-            scale: scaleEl ? parseInt(scaleEl.value, 10) : 4
+            pattern: this._val('patternType', 'plum'),
+            method: this._val('patternMethod', 'decal'),
+            color: this._val('patternColor', '#2b5f8a'),
+            u: parseFloat(this._val('patternU', 0.5)),
+            v: parseFloat(this._val('patternV', 0.5)),
+            width: parseFloat(this._val('patternWidth', 0.15)),
+            height: parseFloat(this._val('patternHeight', 0.15)),
+            rotation: parseInt(this._val('patternRotation', 0), 10),
+            mirror: !!(document.getElementById('patternMirror') && document.getElementById('patternMirror').checked),
+            layout: layout
         };
     }
 
-    // 应用花纹：辊筒印花直接执行；贴花/喷花需要先取点
+    // 添加一个花纹图层
     applyPattern() {
         if (!this.patternManager) {
             alert('花纹系统未加载，请刷新页面重试');
             return;
         }
-        const p = this._getPatternParams();
-        if (p.method === 'roller') {
-            const repeats = Math.max(1, Math.round(p.scale));
-            const v = (this.patternPoint && this.patternPoint.v != null) ? this.patternPoint.v : 0.45;
-            this.patternManager.applyRoller(p.type, v, repeats, p.color);
+        if (!this.engine.clayMesh) {
+            alert('请先创建陶土再添加花纹');
             return;
         }
-        // 贴花/喷花：没有取点就用默认中心
-        const pt = this.patternPoint || { u: 0.5, v: 0.5 };
-        const scale = p.scale / 18; // 1..12 -> 0.055..0.67
-        if (p.method === 'spray') {
-            this.patternManager.applySpray(p.type, pt.u, pt.v, scale, p.color);
-        } else {
-            this.patternManager.applyDecal(p.type, pt.u, pt.v, scale, p.color);
+        const opt = this._getPatternOptions();
+        if (this.patternManager.addLayer(opt) >= 0) {
+            this._renderPatternLayerList();
         }
-        // 应用一次后清除取点，避免下次误用
-        this.patternPoint = null;
     }
 
-    // 取点模式：下一次点击陶器表面，记录 UV 位置
+    // 渲染图层列表（每个可单独删除 / 显隐）
+    _renderPatternLayerList() {
+        const list = document.getElementById('patternLayerList');
+        const countEl = document.getElementById('patternLayerCount');
+        if (!list || !this.patternManager) return;
+        const layers = this.patternManager.getLayers();
+        if (countEl) countEl.textContent = '(' + layers.length + ')';
+        if (layers.length === 0) {
+            list.innerHTML = '<div style="font-size:11px;color:#999;padding:8px;text-align:center;">还没有花纹，添加一个</div>';
+            return;
+        }
+        const self = this;
+        list.innerHTML = '';
+        layers.forEach((layer, i) => {
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;gap:6px;padding:5px 4px;border-bottom:1px solid #eee;font-size:11px;';
+            const pname = this.patternManager.getPatternName(layer.pattern);
+            const lt = (layer.layout && layer.layout.type) || 'single';
+            const ltLabel = lt === 'ring' ? '环绕×' + layer.layout.count
+                          : lt === 'grid' ? '网格' + layer.layout.cols + '×' + layer.layout.rows
+                          : '单个';
+            const info = document.createElement('span');
+            info.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+            info.textContent = (i + 1) + '. ' + pname + ' · ' + ltLabel + ' · ' + layer.method;
+            if (layer.visible === false) info.style.opacity = '0.4';
+
+            const eye = document.createElement('button');
+            eye.textContent = layer.visible === false ? '◌' : '◉';
+            eye.title = layer.visible === false ? '显示' : '隐藏';
+            eye.style.cssText = 'border:none;background:none;cursor:pointer;font-size:13px;';
+            eye.onclick = () => { self.patternManager.setLayerVisible(i, layer.visible === false); self._renderPatternLayerList(); };
+
+            const del = document.createElement('button');
+            del.textContent = '✕';
+            del.title = '删除此图层';
+            del.style.cssText = 'border:none;background:none;cursor:pointer;color:#c00;font-size:13px;';
+            del.onclick = () => { self.patternManager.removeLayer(i); self._renderPatternLayerList(); };
+
+            row.appendChild(info);
+            row.appendChild(eye);
+            row.appendChild(del);
+            list.appendChild(row);
+        });
+    }
+
+    // 取点模式：点陶器表面，把 UV 写入位置输入框
     _setupPatternPick() {
         const canvas = document.getElementById('designCanvas');
         if (!canvas || !this.engine || !this.engine.camera) return;
@@ -1401,14 +1480,23 @@ class UIManager {
             raycaster.setFromCamera(mouse, self.engine.camera);
             const hits = raycaster.intersectObject(mesh, false);
             if (hits.length > 0 && hits[0].uv) {
-                self.patternPoint = { u: hits[0].uv.x, v: hits[0].uv.y };
+                const u = hits[0].uv.x, v = hits[0].uv.y;
+                // 写回 UI 数值框与滑块
+                const uNum = document.getElementById('patternUNum');
+                const vNum = document.getElementById('patternVNum');
+                const uSld = document.getElementById('patternU');
+                const vSld = document.getElementById('patternV');
+                if (uNum) uNum.value = u.toFixed(2);
+                if (vNum) vNum.value = v.toFixed(2);
+                if (uSld) uSld.value = u;
+                if (vSld) vSld.value = v;
                 self.patternPickMode = false;
                 const pickBtn = document.getElementById('patternPickPointBtn');
                 if (pickBtn) {
-                    pickBtn.textContent = '🎯 取点';
+                    pickBtn.textContent = '🎯 点此后再点陶器表面取位置';
                     pickBtn.classList.remove('active');
                 }
-                console.log('花纹取点 UV:', self.patternPoint);
+                console.log('花纹取点 UV:', u.toFixed(2), v.toFixed(2));
             } else {
                 console.log('未命中陶器表面，取点失败');
             }
@@ -1419,6 +1507,7 @@ class UIManager {
         if (!this.patternManager) return;
         if (confirm('确定要清除所有花纹吗？')) {
             this.patternManager.clear();
+            this._renderPatternLayerList();
         }
     }
     

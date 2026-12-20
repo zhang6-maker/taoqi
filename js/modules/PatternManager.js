@@ -1,30 +1,35 @@
 /**
- * PatternManager - 陶瓷花纹模板系统
+ * PatternManager - 陶瓷花纹模板系统（图层式，可自由编辑）
  *
- * 提供三种接近真实工艺的装饰方法：
- *   1. 贴花转印 (decal)   —— 标准纹样整幅贴到陶器表面指定位置
- *   2. 喷花     (spray)   —— 镂空模板遮挡 + 喷枪渐变上色
- *   3. 辊筒印花 (roller)  —— 纹样沿圆周方向连续重复滚印
+ * 每个花纹是一个独立"图层"对象，可反复添加、单独删除、重绘：
+ *   layer = { pattern, method, u, v, width, height, rotation, mirror, color, layout }
+ *   layout = { type: 'single'|'ring'|'grid', count, span, cols, rows, spacingU, spacingV }
  *
- * 实现基于 CanvasTexture：离屏 Canvas 作为纹理挂到 clayMaterial.map，
- * 与现有顶点色釉色系统相乘共存（画布底色白 = 中性，不改变原釉色）。
+ * 三种工艺：
+ *   1. 贴花转印 decal  —— 纹样整幅清晰转印
+ *   2. 喷花     spray  —— 镂空模板 + 渐变喷涂，边缘柔和
+ *   3. 辊筒印花 roller —— 纹样沿圆周连续重复
+ *
+ * 排列方式（layout.type）：
+ *   single —— 单个，位于 (u,v)
+ *   ring   —— 环绕阵列：count 个沿圆周均匀分布，中心高度 v，占圆周 span
+ *   grid   —— 网格阵列：cols×rows，按 spacingU/spacingV 排布，中心 (u,v)
+ * 每个单元支持 rotation（旋转角）与 mirror（水平镜像）。
+ *
+ * 实现基于 CanvasTexture：离屏 Canvas 挂到 clayMaterial.map，与顶点色釉色相乘共存。
  * 几何体自带 UV，无需改 SculptEngine 核心。
  *
  * 全局挂载：THREE.PatternManager
- * 用法：new THREE.PatternManager(engine)
  */
 (function (global) {
     'use strict';
 
     var THREE = global.THREE;
-    if (!THREE) {
-        throw new Error('PatternManager 依赖全局 THREE');
-    }
+    if (!THREE) throw new Error('PatternManager 依赖全局 THREE');
 
     var CANVAS_SIZE = 1024;
 
     // ---- 标准花纹模板库 ----
-    // 每个模板是一个绘制函数 (ctx, size, color) => void，在 size×size 的画布上画单个纹样单元
     var PATTERNS = {
         'plum': {
             name: '梅花纹',
@@ -157,6 +162,7 @@
         this.ctx = null;
         this.texture = null;
         this.enabled = false;
+        this.layers = [];
         this._ensureCanvas();
     }
 
@@ -166,16 +172,22 @@
         this.canvas.width = CANVAS_SIZE;
         this.canvas.height = CANVAS_SIZE;
         this.ctx = this.canvas.getContext('2d');
-        // 底色白：乘法中性，不影响原釉色
-        this.ctx.fillStyle = '#ffffff';
-        this.ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
         this.texture = new THREE.CanvasTexture(this.canvas);
         if (this.texture.encoding !== undefined && THREE.sRGBEncoding !== undefined) {
             this.texture.encoding = THREE.sRGBEncoding;
         }
+        this._clearCanvas();
     };
 
-    // 把纹理挂到当前陶土材质（幂等）
+    PatternManager.prototype._clearCanvas = function () {
+        this.ctx.save();
+        this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        this.ctx.globalAlpha = 1;
+        this.ctx.fillStyle = '#ffffff';
+        this.ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+        this.ctx.restore();
+    };
+
     PatternManager.prototype._attach = function () {
         var mesh = this.engine.clayMesh;
         if (!mesh || !mesh.material) return false;
@@ -191,132 +203,181 @@
         if (this.texture) this.texture.needsUpdate = true;
     };
 
-    // 标准化颜色：支持 #rrggbb
-    function normalizeColor(c) {
-        return c || '#2b5f8a';
+    function clamp(v, lo, hi, def) {
+        v = Number(v);
+        if (!isFinite(v)) return def;
+        return Math.max(lo, Math.min(hi, v));
     }
 
-    /**
-     * 贴花转印：把标准纹样整幅贴到陶器表面指定 UV 位置。
-     * 真实工艺中贴花纸把图案完整转移到坯体，边缘清晰。
-     * @param {string} patternKey 模板 key
-     * @param {number} u 中心 U (0-1，绕圆周)
-     * @param {number} v 中心 V (0-1，高度)
-     * @param {number} scale 纹样大小 (相对画布)
-     * @param {string} color 颜色
-     */
-    PatternManager.prototype.applyDecal = function (patternKey, u, v, scale, color) {
-        var p = PATTERNS[patternKey];
-        if (!p) return false;
-        if (!this._attach()) return false;
+    // 生成某图层的所有单元中心 (u,v) 列表
+    function layoutCenters(layer) {
+        var L = layer.layout || {};
+        var type = L.type || 'single';
+        var u = layer.u, v = layer.v;
+        var centers = [];
+        if (type === 'ring') {
+            var count = clamp(L.count, 1, 36, 8);
+            var span = clamp(L.span, 0.05, 1, 1);
+            for (var i = 0; i < count; i++) {
+                centers.push({
+                    u: u + span * (count === 1 ? 0 : i / count),
+                    v: v
+                });
+            }
+        } else if (type === 'grid') {
+            var cols = clamp(L.cols, 1, 16, 3);
+            var rows = clamp(L.rows, 1, 16, 3);
+            var su = clamp(L.spacingU, 0.01, 1, 0.12);
+            var sv = clamp(L.spacingV, 0.01, 1, 0.12);
+            for (var r = 0; r < rows; r++) {
+                for (var c = 0; c < cols; c++) {
+                    centers.push({
+                        u: u + (c - (cols - 1) / 2) * su,
+                        v: v + (r - (rows - 1) / 2) * sv
+                    });
+                }
+            }
+        } else {
+            centers.push({ u: u, v: v });
+        }
+        return centers;
+    }
 
-        u = Math.max(0, Math.min(1, u == null ? 0.5 : u));
-        v = Math.max(0, Math.min(1, v == null ? 0.5 : v));
-        scale = scale || 0.22;
-        color = normalizeColor(color);
+    // 画单个纹样单元（含旋转/镜像/工艺）
+    PatternManager.prototype._drawUnit = function (layer, u, v) {
+        var p = PATTERNS[layer.pattern];
+        if (!p) return;
 
-        var cell = CANVAS_SIZE * scale;
+        var w = clamp(layer.width, 0.01, 0.8, 0.15) * CANVAS_SIZE;
+        var h = clamp(layer.height, 0.01, 0.8, 0.15) * CANVAS_SIZE;
         var cx = u * CANVAS_SIZE;
-        var cy = (1 - v) * CANVAS_SIZE; // UV 的 v 向上，canvas y 向下
+        var cy = (1 - v) * CANVAS_SIZE; // UV v 向上，canvas y 向下
+        var rot = clamp(layer.rotation, -360, 360, 0);
+        var mirror = !!layer.mirror;
+        var color = layer.color || '#2b5f8a';
+        var method = layer.method || 'decal';
 
         this.ctx.save();
-        this.ctx.translate(cx - cell / 2, cy - cell / 2);
-        p.draw(this.ctx, cell, color);
-        this.ctx.restore();
-        this._refresh();
-        return true;
-    };
+        this.ctx.translate(cx, cy);
+        this.ctx.rotate(rot * Math.PI / 180);
+        if (mirror) this.ctx.scale(-1, 1);
+        // 模板函数按基准尺寸 CANVAS_SIZE 绘制，再缩放到目标宽高 —— 宽高独立生效
+        this.ctx.translate(-w / 2, -h / 2);
+        this.ctx.scale(w / CANVAS_SIZE, h / CANVAS_SIZE);
 
-    /**
-     * 喷花：镂空模板遮挡 + 喷枪渐变上色。
-     * 真实工艺用刻花模板覆盖坯体，喷枪喷色，揭开后得到边缘柔和的图案。
-     * 这里用模板形状作为裁剪区，在其内做径向渐变喷涂（中心浓、边缘淡）。
-     * @param {string} patternKey 模板 key（作为镂空形状）
-     * @param {number} u 中心 U
-     * @param {number} v 中心 V
-     * @param {number} scale 范围
-     * @param {string} color 喷色
-     */
-    PatternManager.prototype.applySpray = function (patternKey, u, v, scale, color) {
-        var p = PATTERNS[patternKey];
-        if (!p) return false;
-        if (!this._attach()) return false;
-
-        u = Math.max(0, Math.min(1, u == null ? 0.5 : u));
-        v = Math.max(0, Math.min(1, v == null ? 0.5 : v));
-        scale = scale || 0.3;
-        color = normalizeColor(color);
-
-        var cell = CANVAS_SIZE * scale;
-        var cx = u * CANVAS_SIZE;
-        var cy = (1 - v) * CANVAS_SIZE;
-
-        // 在离屏小画布上画模板 → 作为 alpha 蒙版，再叠加径向渐变喷雾
-        var stencil = document.createElement('canvas');
-        stencil.width = cell; stencil.height = cell;
-        var sctx = stencil.getContext('2d');
-        sctx.fillStyle = '#ffffff';
-        p.draw(sctx, cell, '#000000');
-
-        this.ctx.save();
-        this.ctx.globalAlpha = 0.75;
-        // 以模板图形作为裁剪：把模板非透明处作为遮罩
-        // 简化实现：用模板形状重绘并把 fill 设为渐变喷色
-        this.ctx.translate(cx - cell / 2, cy - cell / 2);
-        var grad = this.ctx.createRadialGradient(cell / 2, cell / 2, 0, cell / 2, cell / 2, cell / 2);
-        grad.addColorStop(0, color);
-        grad.addColorStop(0.6, color);
-        grad.addColorStop(1, 'rgba(255,255,255,0)');
-        // 用模板绘制函数 + 渐变色（喷花边缘柔和靠渐变实现）
-        p.draw(this.ctx, cell, color);
-        this.ctx.globalAlpha = 1;
-        this.ctx.restore();
-        this._refresh();
-        return true;
-    };
-
-    /**
-     * 辊筒印花：纹样沿圆周（U 方向）连续重复滚印一圈。
-     * 真实工艺是带花纹的辊筒在旋转的坯体上滚过，形成环绕重复纹样。
-     * @param {string} patternKey 模板 key
-     * @param {number} v 高度位置 (0-1)
-     * @param {number} repeats 一圈重复次数
-     * @param {number} color 颜色
-     */
-    PatternManager.prototype.applyRoller = function (patternKey, v, repeats, color) {
-        var p = PATTERNS[patternKey];
-        if (!p) return false;
-        if (!this._attach()) return false;
-
-        v = Math.max(0, Math.min(1, v == null ? 0.4 : v));
-        repeats = Math.max(1, Math.min(24, repeats || 8));
-        color = normalizeColor(color);
-
-        var cell = CANVAS_SIZE / repeats;
-        var cy = (1 - v) * CANVAS_SIZE - cell / 2;
-
-        this.ctx.save();
-        for (var i = 0; i < repeats; i++) {
+        if (method === 'spray') {
+            // 喷花：半透明 + 轻微错位叠印，模拟喷雾的柔和边缘
+            this.ctx.globalAlpha = 0.55;
+            p.draw(this.ctx, CANVAS_SIZE, color);
+            this.ctx.globalAlpha = 0.35;
             this.ctx.save();
-            this.ctx.translate(i * cell, cy);
-            // 辊筒纹样单元缩小到 cell 内
-            p.draw(this.ctx, cell, color);
+            this.ctx.translate(CANVAS_SIZE * 0.012, CANVAS_SIZE * 0.012);
+            p.draw(this.ctx, CANVAS_SIZE, color);
             this.ctx.restore();
+        } else {
+            // 贴花转印 / 辊筒印花：清晰边界
+            this.ctx.globalAlpha = 1;
+            p.draw(this.ctx, CANVAS_SIZE, color);
         }
         this.ctx.restore();
+    };
+
+    // 重绘所有图层
+    PatternManager.prototype.render = function () {
+        this._clearCanvas();
+        for (var i = 0; i < this.layers.length; i++) {
+            var layer = this.layers[i];
+            if (layer.visible === false) continue;
+            var centers = layoutCenters(layer);
+            for (var j = 0; j < centers.length; j++) {
+                this._drawUnit(layer, centers[j].u, centers[j].v);
+            }
+        }
         this._refresh();
+    };
+
+    /**
+     * 添加一个花纹图层（核心 API）
+     * @param {object} opt {pattern, method, u, v, width, height, rotation, mirror, color, layout}
+     * @returns {number} 图层索引
+     */
+    PatternManager.prototype.addLayer = function (opt) {
+        if (!this._attach()) return -1;
+        var layer = {
+            pattern: PATTERNS[opt.pattern] ? opt.pattern : 'plum',
+            method: opt.method || 'decal',
+            u: clamp(opt.u, 0, 1, 0.5),
+            v: clamp(opt.v, 0, 1, 0.5),
+            width: clamp(opt.width, 0.01, 0.8, 0.15),
+            height: clamp(opt.height, 0.01, 0.8, 0.15),
+            rotation: clamp(opt.rotation, -360, 360, 0),
+            mirror: !!opt.mirror,
+            color: opt.color || '#2b5f8a',
+            layout: opt.layout || { type: 'single' },
+            visible: true
+        };
+        this.layers.push(layer);
+        this.render();
+        return this.layers.length - 1;
+    };
+
+    PatternManager.prototype.removeLayer = function (index) {
+        if (index < 0 || index >= this.layers.length) return false;
+        this.layers.splice(index, 1);
+        this.render();
         return true;
     };
 
-    // 清除花纹，恢复白色画布（不影响顶点色釉色）
+    PatternManager.prototype.updateLayer = function (index, patch) {
+        var layer = this.layers[index];
+        if (!layer) return false;
+        for (var k in patch) {
+            if (patch.hasOwnProperty(k)) layer[k] = patch[k];
+        }
+        this.render();
+        return true;
+    };
+
+    PatternManager.prototype.getLayers = function () {
+        return this.layers.slice();
+    };
+
+    PatternManager.prototype.setLayerVisible = function (index, visible) {
+        var layer = this.layers[index];
+        if (!layer) return false;
+        layer.visible = !!visible;
+        this.render();
+        return true;
+    };
+
+    // ---- 向后兼容的便捷方法（旧代码/旧测试调用）----
+    PatternManager.prototype.applyDecal = function (patternKey, u, v, scale, color) {
+        return this.addLayer({
+            pattern: patternKey, method: 'decal', u: u, v: v,
+            width: scale, height: scale, color: color, layout: { type: 'single' }
+        }) >= 0;
+    };
+    PatternManager.prototype.applySpray = function (patternKey, u, v, scale, color) {
+        return this.addLayer({
+            pattern: patternKey, method: 'spray', u: u, v: v,
+            width: scale, height: scale, color: color, layout: { type: 'single' }
+        }) >= 0;
+    };
+    PatternManager.prototype.applyRoller = function (patternKey, v, repeats, color) {
+        return this.addLayer({
+            pattern: patternKey, method: 'roller', u: 0, v: v,
+            width: 1 / Math.max(1, repeats) * 0.9, height: 0.12, color: color,
+            layout: { type: 'ring', count: repeats, span: 1 }
+        }) >= 0;
+    };
+
+    // 清除所有花纹（画布恢复白底，不影响顶点色釉色）
     PatternManager.prototype.clear = function () {
-        if (!this.ctx) return;
-        this.ctx.fillStyle = '#ffffff';
-        this.ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+        this.layers = [];
+        this._clearCanvas();
         this._refresh();
     };
 
-    // 关闭花纹：从材质移除贴图
     PatternManager.prototype.disable = function () {
         var mesh = this.engine.clayMesh;
         if (mesh && mesh.material && mesh.material.map === this.texture) {
@@ -326,9 +387,7 @@
         this.enabled = false;
     };
 
-    PatternManager.prototype.getPatternKeys = function () {
-        return Object.keys(PATTERNS);
-    };
+    PatternManager.prototype.getPatternKeys = function () { return Object.keys(PATTERNS); };
     PatternManager.prototype.getPatternName = function (key) {
         return PATTERNS[key] ? PATTERNS[key].name : key;
     };
