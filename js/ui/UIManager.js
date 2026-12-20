@@ -18,6 +18,10 @@ class UIManager {
             ? new THREE.PatternManager(engine) : null;
         this.stampMode = false;      // 盖章模式：点陶器表面直接印花纹
         this.stampPreview = null;    // 盖章预览贴片
+        this.editingLayerIndex = -1; // 正在拖动编辑的图层索引（-1=无）
+        this.layerHandle = null;     // 图层拖动手柄（3D 贴片）
+        this._draggingLayer = false;
+        this.patternPreview = false; // 花纹模型预览（临时隐藏窑炉）
 
         this.selectedObject = null;
         
@@ -57,6 +61,7 @@ class UIManager {
         this._setupGlazeControls();
         this._setupPatternControls();
         this._setupStampInteraction();
+        this._setupLayerDrag();
         this._setupFiringControls();
         this._setupOperationModeControls();
         this._setupExportControls();
@@ -693,6 +698,24 @@ class UIManager {
 
         const clearBtn = document.getElementById('clearPatternBtn');
         if (clearBtn) clearBtn.addEventListener('click', () => this.clearPattern());
+
+        const previewBtn = document.getElementById('previewPatternBtn');
+        if (previewBtn) previewBtn.addEventListener('click', () => this.togglePatternPreview());
+    }
+
+    // 预览花纹贴在模型上的效果：烧制模式下窑炉外壳挡住陶器，
+    // 临时隐藏 kilnGroup 让陶器露出来；再点恢复。
+    togglePatternPreview() {
+        this.patternPreview = !this.patternPreview;
+        const kiln = this.engine.kilnGroup;
+        if (kiln) kiln.visible = !this.patternPreview;
+        const btn = document.getElementById('previewPatternBtn');
+        if (btn) {
+            btn.textContent = this.patternPreview ? '👁 退出预览（恢复窑炉）' : '👁 预览花纹贴在模型上的效果';
+            btn.classList.toggle('active', this.patternPreview);
+        }
+        // 预览时确保陶器可见
+        if (this.engine.clayMesh && this.patternPreview) this.engine.clayMesh.visible = true;
     }
 
     _updateDialogLayout() {
@@ -850,6 +873,13 @@ class UIManager {
                 this.engine.createKiln();
             }
             this.engine.kilnGroup.visible = true;
+            // 进入烧制模式时重置花纹预览状态
+            this.patternPreview = false;
+            const previewBtn = document.getElementById('previewPatternBtn');
+            if (previewBtn) {
+                previewBtn.textContent = '👁 预览花纹贴在模型上的效果';
+                previewBtn.classList.remove('active');
+            }
             
             this.engine.transferPotteryToKiln();
         } else {
@@ -1574,6 +1604,105 @@ class UIManager {
     }
 
     // 渲染图层列表（每个可单独删除 / 显隐）
+    // ---- 花纹图层拖动编辑 ----
+    // 进入/退出某图层的拖动模式
+    toggleLayerEdit(index) {
+        if (this.editingLayerIndex === index) {
+            this.editingLayerIndex = -1;
+            this._hideLayerHandle();
+        } else {
+            this.editingLayerIndex = index;
+            // 进入编辑时若盖章模式开着，先关掉避免冲突
+            if (this.stampMode) this.toggleStampMode();
+            this._ensureLayerHandle();
+            this._updateLayerHandle();
+        }
+        this._renderPatternLayerList();
+    }
+
+    _ensureLayerHandle() {
+        if (this.layerHandle) return this.layerHandle;
+        const geo = new THREE.RingGeometry(0.06, 0.09, 24);
+        const mat = new THREE.MeshBasicMaterial({
+            color: 0xff9800, transparent: true, opacity: 0.9,
+            side: THREE.DoubleSide, depthTest: false, depthWrite: false
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.renderOrder = 1000;
+        this.engine.scene.add(mesh);
+        this.layerHandle = mesh;
+        return mesh;
+    }
+
+    _hideLayerHandle() {
+        if (this.layerHandle) this.layerHandle.visible = false;
+    }
+
+    // 找几何体上 UV 最接近目标的顶点 → 世界坐标
+    _uvToWorldPoint(u, v) {
+        const mesh = this.engine.clayMesh;
+        if (!mesh || !mesh.geometry) return null;
+        const uv = mesh.geometry.attributes.uv;
+        const pos = mesh.geometry.attributes.position;
+        if (!uv || !pos) return null;
+        let best = -1, bestD = Infinity;
+        for (let i = 0; i < uv.count; i++) {
+            const du = uv.getX(i) - u;
+            const dv = uv.getY(i) - v;
+            const d = du * du + dv * dv;
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        if (best < 0) return null;
+        const p = new THREE.Vector3().fromBufferAttribute(pos, best);
+        p.applyMatrix4(mesh.matrixWorld);
+        return { point: p, index: best };
+    }
+
+    _updateLayerHandle() {
+        if (this.editingLayerIndex < 0 || !this.patternManager) { this._hideLayerHandle(); return; }
+        const layer = this.patternManager.getLayers()[this.editingLayerIndex];
+        if (!layer) { this._hideLayerHandle(); return; }
+        const found = this._uvToWorldPoint(layer.u, layer.v);
+        if (!found) { this._hideLayerHandle(); return; }
+        const handle = this._ensureLayerHandle();
+        handle.visible = true;
+        handle.position.copy(found.point);
+        // 朝向：用该顶点的法线（世界空间）
+        const nor = this.engine.clayMesh.geometry.attributes.normal;
+        if (nor && found.index < nor.count) {
+            const n = new THREE.Vector3().fromBufferAttribute(nor, found.index);
+            n.transformDirection(this.engine.clayMesh.matrixWorld);
+            handle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+        }
+    }
+
+    // 拖动中：raycast 命中陶器 → 更新图层 UV → 重绘贴图 + 手柄
+    _dragLayerTo(event) {
+        if (this.editingLayerIndex < 0) return;
+        const hit = this._raycastClay(event);
+        if (!hit || !hit.uv) return;
+        const layer = this.patternManager.getLayers()[this.editingLayerIndex];
+        if (!layer) return;
+        this.patternManager.updateLayer(this.editingLayerIndex, {
+            u: hit.uv.x, v: hit.uv.y
+        });
+        this._updateLayerHandle();
+    }
+
+    // 绑定图层拖动的鼠标事件（在 _setupStampInteraction 里一并绑定）
+    _setupLayerDrag() {
+        const canvas = document.getElementById('designCanvas');
+        if (!canvas) return;
+        const self = this;
+        canvas.addEventListener('mousedown', function (e) {
+            if (self.editingLayerIndex >= 0) { self._draggingLayer = true; }
+        });
+        window.addEventListener('mouseup', function () { self._draggingLayer = false; });
+        canvas.addEventListener('mousemove', function (e) {
+            if (self._draggingLayer) self._dragLayerTo(e);
+        });
+    }
+
     _renderPatternLayerList() {
         const list = document.getElementById('patternLayerList');
         const countEl = document.getElementById('patternLayerCount');
@@ -1599,6 +1728,13 @@ class UIManager {
             info.textContent = (i + 1) + '. ' + pname + ' · ' + ltLabel + ' · ' + layer.method;
             if (layer.visible === false) info.style.opacity = '0.4';
 
+            const edit = document.createElement('button');
+            edit.textContent = self.editingLayerIndex === i ? '✥' : '✧';
+            edit.title = self.editingLayerIndex === i ? '结束拖动' : '拖动此花纹位置';
+            edit.style.cssText = 'border:none;background:none;cursor:pointer;font-size:13px;' +
+                (self.editingLayerIndex === i ? 'color:#2b5f8a;font-weight:bold;' : '');
+            edit.onclick = () => { self.toggleLayerEdit(i); };
+
             const eye = document.createElement('button');
             eye.textContent = layer.visible === false ? '◌' : '◉';
             eye.title = layer.visible === false ? '显示' : '隐藏';
@@ -1609,9 +1745,14 @@ class UIManager {
             del.textContent = '✕';
             del.title = '删除此图层';
             del.style.cssText = 'border:none;background:none;cursor:pointer;color:#c00;font-size:13px;';
-            del.onclick = () => { self.patternManager.removeLayer(i); self._renderPatternLayerList(); };
+            del.onclick = () => {
+                if (self.editingLayerIndex === i) { self.editingLayerIndex = -1; self._hideLayerHandle(); }
+                self.patternManager.removeLayer(i);
+                self._renderPatternLayerList();
+            };
 
             row.appendChild(info);
+            row.appendChild(edit);
             row.appendChild(eye);
             row.appendChild(del);
             list.appendChild(row);
@@ -1621,6 +1762,8 @@ class UIManager {
     clearPattern() {
         if (!this.patternManager) return;
         if (confirm('确定要清除所有花纹吗？')) {
+            this.editingLayerIndex = -1;
+            this._hideLayerHandle();
             this.patternManager.clear();
             this._renderPatternLayerList();
         }
