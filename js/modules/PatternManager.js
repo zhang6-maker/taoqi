@@ -250,9 +250,12 @@
             var sv = clamp(L.spacingV, 0.01, 1, 0.12);
             for (var r = 0; r < rows; r++) {
                 for (var c = 0; c < cols; c++) {
+                    var gv = v + (r - (rows - 1) / 2) * sv;
                     centers.push({
-                        u: u + (c - (cols - 1) / 2) * su,
-                        v: v + (r - (rows - 1) / 2) * sv
+                        u: ((u + (c - (cols - 1) / 2) * su) % 1 + 1) % 1, // 取模防越界
+                        v: Math.max(0.02, Math.min(0.98, gv)),          // v 限位在球面内
+                        slotU: su,   // 横向槽宽=间距，单元宽不得超过它，否则重叠
+                        slotV: sv    // 纵向槽高=间距
                     });
                 }
             }
@@ -261,6 +264,11 @@
         }
         return centers;
     }
+
+    // 公开：给预览用，返回某 layout 的所有单元中心（和真实绘制完全同一套算法）
+    PatternManager.prototype.getLayoutCenters = function (layout, u, v) {
+        return layoutCenters({ u: u, v: v, layout: layout });
+    };
 
     // 测量某 UV 高度 v 处，成型后的陶器相对球面 UV 的横向/纵向拉伸比。
     // 原理：球面 UV 的 u 绕一圈、v 按 acos(y/R) 分布；拉坯只改顶点位置不改 UV。
@@ -352,8 +360,8 @@
     };
 
     // 画单个纹样单元（含旋转/镜像/工艺）
-    // phase/slotU：环绕排列时的相位与单元占位宽度，用于连续纹样首尾衔接、避免重叠
-    PatternManager.prototype._drawUnit = function (layer, u, v, phase, slotU, cyclesPerUnit) {
+    // phase/slotU/slotV：环绕/网格的相位与单元占位宽高，用于连续纹样衔接、避免重叠
+    PatternManager.prototype._drawUnit = function (layer, u, v, phase, slotU, cyclesPerUnit, slotV) {
         var p = PATTERNS[layer.pattern];
         if (!p) return;
 
@@ -364,11 +372,15 @@
         var dist = this._distortionAt(v);
         w = w / dist.lateral;
         h = h / dist.longi;
-        // 环绕排列：单元宽度不能超过分配的槽位宽度，否则相邻单元重叠 → 连续线条纹样(水波纹/回纹)会杂乱。
-        // 注意 w 上面已经 /lateral 做过逆畸变补偿，槽位宽是 UV 比例，直接比即可，不能再除一次。
+        // 排列排列：单元尺寸不能超过分配的槽位，否则相邻单元重叠。
+        // 环绕有 slotU(无 slotV)，网格两者都有。槽位是 UV 比例，w/h 已做过逆畸变补偿，直接比。
         if (slotU != null) {
             var slotW = slotU * CANVAS_SIZE;
             if (w > slotW) w = slotW;
+        }
+        if (slotV != null) {
+            var slotH = slotV * CANVAS_SIZE;
+            if (h > slotH) h = slotH;
         }
         var cx = u * CANVAS_SIZE;
         var cy = (1 - v) * CANVAS_SIZE; // UV v 向上，canvas y 向下
@@ -428,7 +440,7 @@
             var centers = layoutCenters(layer);
             for (var j = 0; j < centers.length; j++) {
                 this._drawUnit(layer, centers[j].u, centers[j].v,
-                    centers[j].phase, centers[j].slotU, centers[j].cyclesPerUnit);
+                    centers[j].phase, centers[j].slotU, centers[j].cyclesPerUnit, centers[j].slotV);
             }
         }
         this._refresh();

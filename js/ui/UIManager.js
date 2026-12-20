@@ -23,6 +23,7 @@ class UIManager {
         // 弹窗实时预览（装饰工具同款）：打开弹窗即在陶器上显示半透明纹样，调参实时更新
         this.patternDialogActive = false; // 花纹弹窗预览是否激活
         this.dialogPreview = null;        // 弹窗预览贴片（半透明真实纹样）
+        this._layoutGhosts = [];          // 环绕/网格排列的半透明副本（确认/取消时必须一起清理）
         this.dialogPreviewSpot = null;    // 预览当前落点 {u,v,point,normal}
         this.editingLayerIndex = -1; // 正在拖动编辑的图层索引（-1=无）
         this.layerHandle = null;     // 图层拖动手柄（3D 贴片）
@@ -1497,6 +1498,16 @@ class UIManager {
     }
 
     _removeDialogPreview() {
+        // 环绕/网格的半透明副本必须一起移除——否则确认后 ghost 残留在场景里，
+        // 和真实花纹叠在一起（用户看到"没刻意重叠却重叠"的主因）。
+        if (this._layoutGhosts) {
+            for (const g of this._layoutGhosts) {
+                this.engine.scene.remove(g);
+                // ghost 的 geometry 和 map 与主预览共享，只 dispose 自己的 material
+                if (g.material) g.material.dispose();
+            }
+            this._layoutGhosts.length = 0;
+        }
         if (!this.dialogPreview) return;
         this.engine.scene.remove(this.dialogPreview);
         if (this.dialogPreview.geometry) this.dialogPreview.geometry.dispose();
@@ -1547,30 +1558,36 @@ class UIManager {
         // 2. 旋转：绕表面法线
         const rotRad = opts.rotation * Math.PI / 180;
 
-        // 3. 位置：当前落点 → 陶器表面世界坐标
+        // 3. 用真实排列算法拿所有单元中心（和确认后绘制完全同一套），保证"贴准"。
         const spot = this.dialogPreviewSpot || { u: 0.5, v: 0.5 };
-        // 4. 大小：预览贴片尺寸 = 花纹贴到碗面后的真实世界尺寸（所见即所得）。
-        // 用 patternManager 按落点测出的畸变比换算，确认后花纹不会再"变大"。
-        let scaleW = opts.size * 2, scaleH = opts.size * 2;
-        if (this.patternManager.getWorldSizeForUV) {
-            const ws = this.patternManager.getWorldSizeForUV(opts.size, spot.v);
-            scaleW = ws.width; scaleH = ws.height;
-        }
-        if (opts.layout.type !== 'single') {
-            scaleW = Math.max(scaleW, 0.6);
-            scaleH = Math.max(scaleH, 0.6);
-        }
-        preview.scale.set(scaleW, scaleH, 1);
-
-        const placed = this._placePreviewAtUV(preview, spot.u, spot.v);
-        // 叠加旋转（在朝向后绕法线转）
-        if (placed && placed.normal) {
-            preview.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rotRad));
-        }
+        const centers = this.patternManager.getLayoutCenters
+            ? this.patternManager.getLayoutCenters(opts.layout, spot.u, spot.v)
+            : [{ u: spot.u, v: spot.v }];
+        // 4. 每个贴片尺寸 = 花纹贴到碗面后的真实世界尺寸，且受槽宽限制（和 _drawUnit 一致），
+        //    保证"所见即所得"，确认后不再变大/重叠。
+        this._placeOnePreview(preview, opts, centers[0], rotRad);
         preview.visible = true;
 
-        // 5. 排列预览：环绕/网格时用多个贴片示意（复用主贴片 + 临时副本）
-        this._updateLayoutPreviewGhosts(opts, placed);
+        // 5. 其余单元用 ghost 贴片，摆位/尺寸同算法
+        this._updateLayoutPreviewGhosts(opts, centers, rotRad);
+    }
+
+    // 一次完成：定位到真实中心 + 设尺寸(受槽位限制) + 叠旋转
+    _placeOnePreview(mesh, opts, center, rotRad) {
+        const placed = this._placePreviewAtUV(mesh, center.u, center.v);
+        // 尺寸：单元宽高受槽位限制（对齐 _drawUnit 的 slotU/slotV clamp）
+        let sizeU = center.slotU != null ? Math.min(opts.size, center.slotU) : opts.size;
+        let sizeV = center.slotV != null ? Math.min(opts.size, center.slotV) : opts.size;
+        let w = sizeU * 2, h = sizeV * 2;
+        if (this.patternManager.getWorldSizeForUV) {
+            w = this.patternManager.getWorldSizeForUV(sizeU, center.v).width;
+            h = this.patternManager.getWorldSizeForUV(sizeV, center.v).height;
+        }
+        mesh.scale.set(w, h, 1);
+        // 旋转：绕表面法线
+        if (placed && placed.normal) {
+            mesh.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rotRad));
+        }
     }
 
     // 把预览贴片放到 UV 对应的陶器表面点，返回 {normal} 供旋转用
@@ -1602,13 +1619,11 @@ class UIManager {
         return { point: p, normal: n };
     }
 
-    // 环绕/网格排列的示意副本：增删足够数量的半透明贴片
-    _updateLayoutPreviewGhosts(opts, placed) {
+    // 环绕/网格排列的半透明副本：数量与主预览纹理同步，摆位用真实排列中心（和确认后一致）
+    _updateLayoutPreviewGhosts(opts, centers, rotRad) {
         if (!this._layoutGhosts) this._layoutGhosts = [];
-        const type = opts.layout.type;
-        let needed = 0;
-        if (type === 'ring') needed = Math.max(1, (opts.layout.count || 8) - 1);
-        else if (type === 'grid') needed = Math.max(1, (opts.layout.cols || 3) * (opts.layout.rows || 3) - 1);
+        // 主预览贴 centers[0]，其余用 ghost；需要的 ghost 数 = 中心总数 - 1
+        const needed = Math.max(0, centers.length - 1);
         // 数量不足则补
         while (this._layoutGhosts.length < needed) {
             const m = new THREE.Mesh(
@@ -1627,22 +1642,11 @@ class UIManager {
             this.engine.scene.remove(m);
             m.material.dispose();
         }
-        // 摆位（示意：沿当前落点附近横向/环形铺开）
-        const spanU = 0.5, spanV = 0.5;
+        // 用真实中心摆位和尺寸（与主贴片同一套 _placeOnePreview）
         for (let k = 0; k < this._layoutGhosts.length; k++) {
             const g = this._layoutGhosts[k];
-            let u = 0.5, v = 0.5;
-            if (type === 'ring') {
-                const total = needed + 1;
-                u = (k + 1) / total;
-                v = this.dialogPreviewSpot ? this.dialogPreviewSpot.v : 0.5;
-            } else if (type === 'grid') {
-                const cols = opts.layout.cols || 3;
-                u = 0.5 + (((k + 1) % cols) - 1) * 0.12;
-                v = 0.5 - (Math.floor((k + 1) / cols) - 1) * 0.12;
-            }
-            this._placePreviewAtUV(g, Math.min(1, Math.max(0, u)), Math.min(1, Math.max(0, v)));
-            g.scale.copy(this.dialogPreview.scale);
+            const center = centers[k + 1]; // 主贴片是 centers[0]
+            this._placeOnePreview(g, opts, center, rotRad);
             g.visible = this.dialogPreview.visible;
         }
     }
@@ -1740,7 +1744,11 @@ class UIManager {
             btn.classList.toggle('active', this.stampMode);
         }
         if (params) params.style.display = this.stampMode ? 'block' : 'none';
-        if (this.stampMode) this._renderStampGallery();
+        if (this.stampMode) {
+            // 和弹窗实时预览互斥：开盖章先关弹窗预览，避免两个半透明贴片同时显示
+            if (this.patternDialogActive) this.hideAddPatternPanel();
+            this._renderStampGallery();
+        }
         if (!this.stampMode) {
             this._hideStampPreview();
             this.stampPending = null;
