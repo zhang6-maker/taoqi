@@ -1616,11 +1616,14 @@ class UIManager {
         this.stampPinned = false;
     }
 
-    // 取消印花：半透明预览消失，pending 清空
+    // 取消印花：退出盖章模式，半透明预览彻底消失。
+    // 只隐藏预览不够——盖章模式还开着时鼠标一动 mousemove 会立刻把预览重新显示，
+    // 所以必须连同 stampMode 一起关掉（等价于装饰工具点“取消”关闭放置状态）。
     cancelStamp() {
         this.stampPending = null;
         this.stampPinned = false;
         this._hideStampPreview();
+        if (this.stampMode) this.toggleStampMode();
     }
 
     _setupStampInteraction() {
