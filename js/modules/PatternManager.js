@@ -117,15 +117,21 @@
         },
         'wave': {
             name: '水波纹',
-            draw: function (ctx, s, color) {
+            draw: function (ctx, s, color, phase, cycles) {
                 ctx.save();
                 ctx.strokeStyle = color;
                 ctx.lineWidth = s * 0.04;
+                // 环绕排列：一圈铺满 cycles 个周期，每个单元只画 cycles/count 个、
+                // 起始相位 = i·cycles/count，于是相邻单元端点严丝合缝 → 一条连续水波带。
+                // 单个(single)/网格：cycles 默认 2、phase 0，画 2 个完整周期。
+                var c = cycles == null ? 2 : cycles;
+                var start = phase || 0; // 起始周期偏移(单位:周期)
                 for (var row = 0; row < 3; row++) {
                     var y = s * (0.3 + row * 0.2);
                     ctx.beginPath();
                     for (var x = 0; x <= s; x += 4) {
-                        var yy = y + Math.sin((x / s) * Math.PI * 4) * s * 0.04;
+                        var ph = start + (x / s) * c; // 当前位置的周期相位
+                        var yy = y + Math.sin(ph * Math.PI * 2) * s * 0.04;
                         if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
                     }
                     ctx.stroke();
@@ -221,7 +227,12 @@
             for (var i = 0; i < count; i++) {
                 centers.push({
                     u: u + span * (count === 1 ? 0 : i / count),
-                    v: v
+                    v: v,
+                    // 环绕相位：一圈总共 2 个周期，均分给 count 个单元；
+                    // 每个单元画 2/count 个周期，起始相位 = i·2/count，首尾正好衔接。
+                    phase: i * 2 / count,
+                    cyclesPerUnit: 2 / count,
+                    slotU: span / count      // 每个单元占的 UV 宽度（限制单元宽，避免重叠）
                 });
             }
         } else if (type === 'grid') {
@@ -333,7 +344,8 @@
     };
 
     // 画单个纹样单元（含旋转/镜像/工艺）
-    PatternManager.prototype._drawUnit = function (layer, u, v) {
+    // phase/slotU：环绕排列时的相位与单元占位宽度，用于连续纹样首尾衔接、避免重叠
+    PatternManager.prototype._drawUnit = function (layer, u, v, phase, slotU, cyclesPerUnit) {
         var p = PATTERNS[layer.pattern];
         if (!p) return;
 
@@ -344,6 +356,12 @@
         var dist = this._distortionAt(v);
         w = w / dist.lateral;
         h = h / dist.longi;
+        // 环绕排列：单元宽度不能超过分配的槽位宽度，否则相邻单元重叠 → 连续线条纹样(水波纹/回纹)会杂乱。
+        // 注意 w 上面已经 /lateral 做过逆畸变补偿，槽位宽是 UV 比例，直接比即可，不能再除一次。
+        if (slotU != null) {
+            var slotW = slotU * CANVAS_SIZE;
+            if (w > slotW) w = slotW;
+        }
         var cx = u * CANVAS_SIZE;
         var cy = (1 - v) * CANVAS_SIZE; // UV v 向上，canvas y 向下
         var rot = clamp(layer.rotation, -360, 360, 0);
@@ -359,19 +377,22 @@
         this.ctx.translate(-w / 2, -h / 2);
         this.ctx.scale(w / CANVAS_SIZE, h / CANVAS_SIZE);
 
+        // 环绕连续纹样：phase=起始周期偏移，cyclesPerUnit=本单元周期数；非环绕时 undefined → 用默认值
+        var drawPhase = phase || 0;
+        var drawCycles = cyclesPerUnit == null ? 2 : cyclesPerUnit;
         if (method === 'spray') {
             // 喷花：半透明 + 轻微错位叠印，模拟喷雾的柔和边缘
             this.ctx.globalAlpha = 0.55;
-            p.draw(this.ctx, CANVAS_SIZE, color);
+            p.draw(this.ctx, CANVAS_SIZE, color, drawPhase, drawCycles);
             this.ctx.globalAlpha = 0.35;
             this.ctx.save();
             this.ctx.translate(CANVAS_SIZE * 0.012, CANVAS_SIZE * 0.012);
-            p.draw(this.ctx, CANVAS_SIZE, color);
+            p.draw(this.ctx, CANVAS_SIZE, color, drawPhase, drawCycles);
             this.ctx.restore();
         } else {
             // 贴花转印 / 辊筒印花：清晰边界
             this.ctx.globalAlpha = 1;
-            p.draw(this.ctx, CANVAS_SIZE, color);
+            p.draw(this.ctx, CANVAS_SIZE, color, drawPhase, drawCycles);
         }
         this.ctx.restore();
     };
@@ -386,7 +407,8 @@
             if (layer.visible === false) continue;
             var centers = layoutCenters(layer);
             for (var j = 0; j < centers.length; j++) {
-                this._drawUnit(layer, centers[j].u, centers[j].v);
+                this._drawUnit(layer, centers[j].u, centers[j].v,
+                    centers[j].phase, centers[j].slotU, centers[j].cyclesPerUnit);
             }
         }
         this._refresh();
