@@ -854,6 +854,15 @@ class UIManager {
             if (this.reliefStampActive) this._refreshReliefPreviewTexture();
         });
 
+        // 排列方式切换：显示对应参数（环绕数量/网格行列）
+        const layoutSel = document.getElementById('reliefLayout');
+        if (layoutSel) layoutSel.addEventListener('change', () => this._updateReliefLayoutUI());
+        this._updateReliefLayoutUI();
+        const cnt = document.getElementById('reliefCount');
+        if (cnt) cnt.addEventListener('input', () => {
+            const l = document.getElementById('reliefCountValue'); if (l) l.textContent = cnt.value;
+        });
+
         // 纹样来源切换：模板转印显示纹样画廊，笔刷显示范围滑块
         const sourceSel = document.getElementById('reliefSource');
         if (sourceSel) sourceSel.addEventListener('change', () => {
@@ -943,6 +952,18 @@ class UIManager {
         if (sizeBlock) sizeBlock.style.display = (src === 'pattern') ? 'block' : 'none';
         if (stampBtn) stampBtn.style.display = (src === 'pattern') ? '' : 'none';
         if (brushBtn) brushBtn.style.display = (src === 'brush') ? '' : 'none';
+    }
+
+    // 排列方式 UI：显示对应的参数块（环绕数量/网格行列）
+    _updateReliefLayoutUI() {
+        const sel = document.getElementById('reliefLayout');
+        const layout = sel ? sel.value : 'single';
+        const params = document.getElementById('reliefLayoutParams');
+        const ring = document.getElementById('reliefRingParams');
+        const grid = document.getElementById('reliefGridParams');
+        if (params) params.style.display = (layout === 'single') ? 'none' : 'block';
+        if (ring) ring.style.display = (layout === 'ring') ? 'block' : 'none';
+        if (grid) grid.style.display = (layout === 'grid') ? 'block' : 'none';
     }
 
     // 浮雕纹样缩略图（复用花纹画廊的绘制接口，动态生成所有纹样）
@@ -1078,9 +1099,16 @@ class UIManager {
         const size = this._reliefSize();
         const finish = this._val('reliefFinish', 'none');
         const preset = (finish !== 'none' && THREE.MaterialPresets) ? THREE.MaterialPresets.get(finish) : null;
-        // applyPattern：bumpMap 管凹凸 + 描金叠加层(alphaMap 白花纹)只让花纹那一小块显示纯金属色
-        const ok = this.reliefManager.applyPattern(key, pt.u, pt.v, size, finish, preset);
-        console.log('浮雕/阴刻压印:', mode, key, 'UV', pt.u.toFixed(3), pt.v.toFixed(3), '材质:', finish, '成功:', ok);
+        // 排列方式
+        const layout = this._val('reliefLayout', 'single');
+        const layoutOpts = {
+            count: parseInt(this._val('reliefCount', 8), 10),
+            cols: parseInt(this._val('reliefCols', 3), 10),
+            rows: parseInt(this._val('reliefRows', 3), 10)
+        };
+        // applyPattern：bump 管凹凸 + 描金层(alphaMap 白花纹)只让花纹处显示纯金属色 + 排列
+        const n = this.reliefManager.applyPattern(key, pt.u, pt.v, size, finish, preset, layout, layoutOpts);
+        console.log('浮雕/阴刻压印:', mode, key, 'UV', pt.u.toFixed(3), pt.v.toFixed(3), '材质:', finish, '排列:', layout, '单元:', n);
     }
 
     // 开关笔刷模式：开启后鼠标在陶器上拖动即刷出凸/凹

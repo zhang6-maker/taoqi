@@ -585,6 +585,31 @@
                         <label style="font-size:12px;">纹样（点选）：</label>
                         <div id="reliefPatternGallery" style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:5px;"></div>
                         <input type="hidden" id="reliefPatternType" value="plum">
+                        <div style="margin-top:8px;">
+                            <label style="font-size:12px;">排列方式：</label>
+                            <select id="reliefLayout" class="select-control" style="width:100%;padding:6px;margin-top:4px;">
+                                <option value="single">单个</option>
+                                <option value="ring">环绕一圈</option>
+                                <option value="grid">网格排列</option>
+                            </select>
+                        </div>
+                        <div id="reliefLayoutParams" style="display:none;margin-top:6px;">
+                            <div id="reliefRingParams" style="display:none;">
+                                <label style="font-size:12px;">环绕数量：<span id="reliefCountValue">8</span></label>
+                                <input type="range" id="reliefCount" min="2" max="16" step="1" value="8" style="width:100%;">
+                            </div>
+                            <div id="reliefGridParams" style="display:none;">
+                                <label style="font-size:12px;">列 × 行：</label>
+                                <div style="display:flex;gap:6px;margin-top:4px;">
+                                    <select id="reliefCols" class="select-control" style="flex:1;padding:5px;">
+                                        <option value="2">2 列</option><option value="3" selected>3 列</option><option value="4">4 列</option><option value="5">5 列</option>
+                                    </select>
+                                    <select id="reliefRows" class="select-control" style="flex:1;padding:5px;">
+                                        <option value="2">2 行</option><option value="3" selected>3 行</option><option value="4">4 行</option><option value="5">5 行</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
                         <div style="font-size:11px;color:#2b5f8a;margin-top:5px;line-height:1.5;">像盖章一样用：点下方"开启压印"，鼠标移到陶器上会实时显示花纹预览，点击即压成浮雕/阴刻。</div>
                     </div>
                     <div id="reliefSizeBlock" class="slider-group" style="margin:8px 0;">

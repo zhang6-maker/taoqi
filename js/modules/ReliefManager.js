@@ -1,19 +1,19 @@
 /**
- * ReliefManager - 陶瓷浮雕 / 阴刻工具
+ * ReliefManager - 陶瓷浮雕 / 阴刻 / 描金工具
  *
- * 两种纹样来源，用两条不同的技术路径（混合方案）：
- *   1. 模板转印 applyPattern()：改用凹凸贴图 bumpMap。
- *      花纹画到一张灰度 canvas（白=凸、黑=凹、中灰=平），挂到 clayMaterial.bumpMap。
- *      走了和花纹 map 完全相同的 UV 像素采样路径 —— 花纹形状 100% 保留，
- *      不受球面顶点密度限制（旧的顶点位移方案只能采到稀疏顶点，画什么都是"一团"）。
- *   2. 手动笔刷 applyBrush()：保留顶点沿法线位移（真实几何凹凸），形状由手控制。
+ * 两条技术路径：
+ *   1. 模板转印 applyPattern()：花纹画到灰度 bumpMap（白凸黑凹，像素级、形状清晰），
+ *      可选把同一花纹画进"描金层"——和陶器同形的独立 mesh，只显示花纹处(alphaMap)、
+ *      用纯金属色 + 程序化环境贴图(envMap)，让金属光泽真实且不污染陶器本体。
+ *      支持排列：single / ring / grid（复用 PatternManager.getLayoutCenters）。
+ *   2. 手动笔刷 applyBrush()：顶点沿法线位移（真实几何凹凸），形状由手控制。
  *
- * 浮雕 emboss：花纹画成白色（亮→视觉凸起）；阴刻 engrave：花纹画成黑色（暗→视觉凹陷）。
- * 用颜色编码凸凹，所以同一张 bump 图上可混合浮雕与阴刻，bumpScale 恒为正。
+ * 描金层按材质 key 分层（gold/silver/...）：同材质共一层，不同材质各一层，金银可共存不串色。
+ * 为什么用独立叠加层：陶器 color=陶土棕，three.js「材质色×贴图」会把金色乘成暗橙棕，
+ * 且陶土色比金色暗、数学上乘不出亮金；叠加层独立材质绕开相乘，本体完全不变。
  *
- * 撤销：快照同时保存顶点 + bump 画布 ImageData，undo 一起恢复。
- * 依赖：engine.vertices、engine.clayMesh/material、engine.updateGeometry()、PatternManager。
- *
+ * 撤销：快照保存顶点 + bump 画布 + 所有描金层画布，undo 一起恢复。
+ * 依赖：engine.vertices/clayMesh/material/updateGeometry、PatternManager、renderer(用于 envMap)。
  * 全局挂载：THREE.ReliefManager
  */
 (function (global) {
@@ -22,7 +22,7 @@
     if (!THREE) throw new Error('ReliefManager 依赖全局 THREE');
 
     var SAMPLE_SIZE = 256; // 单个花纹采样画布
-    var BUMP_SIZE = 1024;  // bump 贴图画布（与花纹 CANVAS_SIZE 一致，UV 对齐）
+    var BUMP_SIZE = 1024;  // bump / 描金贴图画布（与花纹 CANVAS_SIZE 一致，UV 对齐）
 
     function clamp(v, lo, hi, def) {
         v = Number(v);
@@ -32,42 +32,60 @@
 
     function ReliefManager(engine, patternManager) {
         this.engine = engine;
-        // 持有真实的 PatternManager 实例，用它画纹样 alpha 图（不能用构造函数 call，this 会错）
         this.patternManager = patternManager || (global.THREE && global.THREE.PatternManager
             ? new global.THREE.PatternManager(engine) : null);
         this.mode = null;       // 'emboss' | 'engrave' | null
-        this.strength = 0.4;    // 强度：控制 bumpScale（模板转印）与位移系数（笔刷）
+        this.strength = 0.4;    // 强度：bumpScale（转印）与位移系数（笔刷）
         this.radius = 0.25;     // 笔刷半径(世界单位)
-        this._undoStack = [];   // 撤销快照栈（顶点 + bump 画布）
-        // bumpMap 相关
+        this._undoStack = [];
+        // bumpMap
         this._bumpCanvas = null;
         this._bumpCtx = null;
         this._bumpTexture = null;
-        // metalnessMap 相关：黑底(非金属) + 白花纹(金属)，只让凸起/凹陷那一小块有金属质感
-        this._metalCanvas = null;
-        this._metalCtx = null;
-        this._metalTexture = null;
-        // 描金叠加层：和陶器同形的第二层 mesh，只显示花纹处(靠 alphaMap)，用纯金属色。
-        // 为什么不直接改陶器材质：陶器 color=陶土棕会因 three.js「材质色×贴图」把金色乘成暗橙棕，
-        // 且陶土色比金色暗、数学上乘不出亮金。叠加层独立材质绕开这个相乘，本体完全不受影响。
-        this._gildMesh = null;
+        // 描金层：按材质 key 分层，每层 { canvas, ctx, texture, mesh }
+        this._gildLayers = {};
+        // 程序化环境贴图（金属反射用），生成一次共享
+        this._envMap = null;
     }
 
-    // 设置模式：'emboss' 浮雕 / 'engrave' 阴刻 / null 关闭
     ReliefManager.prototype.setMode = function (mode) {
         this.mode = (mode === 'emboss' || mode === 'engrave') ? mode : null;
         return this.mode;
     };
+    ReliefManager.prototype.setStrength = function (v) { this.strength = clamp(v, 0.02, 1.0, 0.4); };
+    ReliefManager.prototype.setRadius = function (v) { this.radius = clamp(v, 0.05, 1.0, 0.25); };
 
-    ReliefManager.prototype.setStrength = function (v) {
-        this.strength = clamp(v, 0.02, 1.0, 0.4);
+    // ---- 程序化环境贴图：用一个简单"摄影棚"场景生成 PMREM，让金属有真实反射 ----
+    // 无外部 HDR 依赖；生成一次缓存。失败时返回 null（金属仍有颜色，只是反射弱）。
+    ReliefManager.prototype._getEnvMap = function () {
+        if (this._envMap) return this._envMap;
+        var renderer = this.engine.renderer;
+        if (!renderer || !THREE.PMREMGenerator) return null;
+        try {
+            var pmrem = new THREE.PMREMGenerator(renderer);
+            var envScene = new THREE.Scene();
+            envScene.background = new THREE.Color(0x2a2a30);
+            // 顶部大面积柔光（模拟主光箱）
+            var lightGeo = new THREE.PlaneGeometry(6, 6);
+            var top = new THREE.Mesh(lightGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+            top.position.set(0, 3, 0); top.rotation.x = Math.PI / 2; envScene.add(top);
+            // 两侧亮条（模拟柔光板），给金属拉出高光带
+            var s1 = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 6), new THREE.MeshBasicMaterial({ color: 0xdfe8ff, side: THREE.DoubleSide }));
+            s1.position.set(-3, 0, 1); s1.rotation.y = Math.PI / 2; envScene.add(s1);
+            var s2 = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 6), new THREE.MeshBasicMaterial({ color: 0xffe9c0, side: THREE.DoubleSide }));
+            s2.position.set(3, 0, -1); s2.rotation.y = -Math.PI / 2; envScene.add(s2);
+            var target = pmrem.fromScene(envScene, 0.04);
+            this._envMap = target.texture;
+            pmrem.dispose();
+            lightGeo.dispose();
+            return this._envMap;
+        } catch (e) {
+            console.warn('环境贴图生成失败，金属反射走弱:', e.message);
+            return null;
+        }
     };
 
-    ReliefManager.prototype.setRadius = function (v) {
-        this.radius = clamp(v, 0.05, 1.0, 0.25);
-    };
-
-    // 确保 bump 画布存在且挂到当前材质（reset 重建材质后会自动重挂）
+    // ---- bumpMap ----
     ReliefManager.prototype._ensureBumpMap = function () {
         var mesh = this.engine.clayMesh;
         if (!mesh || !mesh.material) return false;
@@ -76,11 +94,9 @@
             this._bumpCanvas.width = BUMP_SIZE;
             this._bumpCanvas.height = BUMP_SIZE;
             this._bumpCtx = this._bumpCanvas.getContext('2d');
-            // 中灰 = 无凹凸（bumpMap 里 128 是基准平面）
-            this._bumpCtx.fillStyle = '#808080';
+            this._bumpCtx.fillStyle = '#808080'; // 中灰 = 无凹凸
             this._bumpCtx.fillRect(0, 0, BUMP_SIZE, BUMP_SIZE);
             this._bumpTexture = new THREE.CanvasTexture(this._bumpCanvas);
-            // 凹凸贴图是数据纹理，必须线性编码（不能当颜色做 sRGB 转换）
             if (THREE.LinearEncoding !== undefined) this._bumpTexture.encoding = THREE.LinearEncoding;
         }
         if (mesh.material.bumpMap !== this._bumpTexture) {
@@ -90,113 +106,105 @@
         mesh.material.bumpScale = this._bumpScale();
         return true;
     };
+    ReliefManager.prototype._bumpScale = function () { return 0.1 + this.strength * 0.6; };
 
-    // 局部金属度贴图：黑底(非金属) + 白花纹(金属)，只让描金花纹处有金属反射
-    // 颜色由 map 的白底+彩色花纹负责（本体陶土色不变），metalnessMap 只管"哪里是金属"。
-    ReliefManager.prototype._ensureMetalMap = function (preset) {
+    // ---- 描金层（按材质 key 分层）----
+    ReliefManager.prototype._ensureGildLayer = function (finishKey, preset) {
         var mesh = this.engine.clayMesh;
-        if (!mesh || !mesh.material) return false;
-        if (!this._metalCanvas) {
-            this._metalCanvas = document.createElement('canvas');
-            this._metalCanvas.width = BUMP_SIZE;
-            this._metalCanvas.height = BUMP_SIZE;
-            this._metalCtx = this._metalCanvas.getContext('2d');
-            this._metalCtx.fillStyle = '#000000'; // 黑 = 非金属（整件陶器本体）
-            this._metalCtx.fillRect(0, 0, BUMP_SIZE, BUMP_SIZE);
-            this._metalTexture = new THREE.CanvasTexture(this._metalCanvas);
-            if (THREE.LinearEncoding !== undefined) this._metalTexture.encoding = THREE.LinearEncoding;
-        }
-        // 注意：metal canvas 现在只作为描金叠加层的 alphaMap 使用，
-        // 不再挂到陶器本体的 metalnessMap——否则本体色会被局部金属度搞暗。
-        // 本体保持非金属，金属色完全由独立的叠加层 mesh 提供。
-        return true;
-    };
-
-    // 描金叠加层：和陶器共享几何体、只显示花纹处(alphaMap=白花纹)、用纯金属色。
-    // 陶器本体的材质/顶点色完全不动 → 只有凸起/凹陷那一小块变成真正的金属色。
-    ReliefManager.prototype._ensureGildMesh = function (preset) {
-        var mesh = this.engine.clayMesh;
-        if (!mesh || !this._metalTexture) return false;
-        if (!this._gildMesh) {
+        if (!mesh) return null;
+        var key = finishKey || 'custom';
+        var layer = this._gildLayers[key];
+        if (!layer) {
+            var canvas = document.createElement('canvas');
+            canvas.width = BUMP_SIZE; canvas.height = BUMP_SIZE;
+            var ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#000000'; // 黑底 = 透明（不显示）
+            ctx.fillRect(0, 0, BUMP_SIZE, BUMP_SIZE);
+            var texture = new THREE.CanvasTexture(canvas);
+            if (THREE.LinearEncoding !== undefined) texture.encoding = THREE.LinearEncoding;
             var mat = new THREE.MeshPhysicalMaterial({
                 color: 0xffffff,
                 transparent: true,
-                alphaMap: this._metalTexture,   // 白花纹=不透明(显示)，黑底=透明
-                metalness: 0.5,
+                alphaMap: texture,      // 白花纹=不透明，黑底=透明
+                metalness: 0.55,
                 roughness: 0.25,
-                clearcoat: 0.5,
+                clearcoat: 0.6,
                 side: THREE.DoubleSide,
                 depthWrite: false,
                 polygonOffset: true,
                 polygonOffsetFactor: -2,
                 polygonOffsetUnits: -2
             });
-            // 共享几何体：顶点位移/成型后两层轮廓始终一致
-            this._gildMesh = new THREE.Mesh(mesh.geometry, mat);
-            this._gildMesh.renderOrder = 2;
-            mesh.add(this._gildMesh); // 作为子对象，跟随陶器位置/旋转
+            var env = this._getEnvMap();
+            if (env) { mat.envMap = env; mat.envMapIntensity = 1.4; }
+            var gildMesh = new THREE.Mesh(mesh.geometry, mat); // 共享几何体：顶点位移自动同步
+            gildMesh.renderOrder = 2 + Object.keys(this._gildLayers).length;
+            mesh.add(gildMesh); // 作为子对象跟随陶器
+            layer = { canvas: canvas, ctx: ctx, texture: texture, mesh: gildMesh };
+            this._gildLayers[key] = layer;
         }
-        // 换材质预设时更新颜色/金属度
         if (preset) {
-            this._gildMesh.material.color.set(preset.color);
-            this._gildMesh.material.metalness = Math.min(0.6, preset.metalness * 0.55);
-            this._gildMesh.material.roughness = Math.max(0.25, preset.roughness);
+            layer.mesh.material.color.set(preset.color);
+            layer.mesh.material.metalness = Math.min(0.7, preset.metalness * 0.6);
+            layer.mesh.material.roughness = Math.max(0.2, preset.roughness);
         }
-        this._gildMesh.material.alphaMap = this._metalTexture;
-        this._gildMesh.material.needsUpdate = true;
-        this._gildMesh.visible = true;
-        return true;
+        layer.mesh.material.alphaMap = layer.texture;
+        layer.mesh.material.needsUpdate = true;
+        layer.mesh.visible = true;
+        return layer;
     };
 
-    // 撤销描金后，如果整张 metal 画布都黑了(无花纹)，隐藏叠加层
+    // 撤销后按画布是否还有白像素决定每层显隐
     ReliefManager.prototype._refreshGildVisibility = function () {
-        if (!this._gildMesh || !this._metalCtx) return;
-        var d = this._metalCtx.getImageData(0, 0, BUMP_SIZE, BUMP_SIZE).data;
-        var any = false;
-        for (var i = 0; i < d.length; i += 4) { if (d[i] > 10) { any = true; break; } }
-        this._gildMesh.visible = any;
+        var self = this;
+        Object.keys(this._gildLayers).forEach(function (k) {
+            var layer = self._gildLayers[k];
+            var d = layer.ctx.getImageData(0, 0, BUMP_SIZE, BUMP_SIZE).data;
+            var any = false;
+            for (var i = 0; i < d.length; i += 4) { if (d[i] > 10) { any = true; break; } }
+            layer.mesh.visible = any;
+        });
     };
 
-    // strength → bumpScale（正值；凸凹由花纹颜色编码，不用负 scale）
-    // 映射加大：默认 strength=0.6 → 0.42，拉满 1.0 → 0.7，让浮雕在陶器高光材质上也明显可见
-    ReliefManager.prototype._bumpScale = function () {
-        return 0.1 + this.strength * 0.6; // 0.1~0.7
-    };
-
-    // 撤销快照：顶点 + bump + metal 画布一起存
+    // ---- 撤销快照：顶点 + bump + 所有描金层画布 ----
     ReliefManager.prototype._saveSnapshot = function () {
-        var snap = {
+        var gild = {};
+        var self = this;
+        Object.keys(this._gildLayers).forEach(function (k) {
+            gild[k] = self._gildLayers[k].ctx.getImageData(0, 0, BUMP_SIZE, BUMP_SIZE);
+        });
+        this._undoStack.push({
             verts: this.engine.vertices ? this.engine.vertices.map(function (v) { return v.clone(); }) : null,
             bump: this._bumpCtx ? this._bumpCtx.getImageData(0, 0, BUMP_SIZE, BUMP_SIZE) : null,
-            metal: this._metalCtx ? this._metalCtx.getImageData(0, 0, BUMP_SIZE, BUMP_SIZE) : null
-        };
-        this._undoStack.push(snap);
-        if (this._undoStack.length > 10) this._undoStack.shift(); // 画布快照较大，最多 10 步
+            gild: gild
+        });
+        if (this._undoStack.length > 10) this._undoStack.shift();
     };
 
-    // 撤销：恢复顶点 + bump 画布
     ReliefManager.prototype.undo = function () {
         if (!this._undoStack.length) return false;
         var snap = this._undoStack.pop();
         if (snap.verts && this.engine.vertices) {
-            for (var i = 0; i < this.engine.vertices.length; i++) {
-                this.engine.vertices[i].copy(snap.verts[i]);
-            }
+            for (var i = 0; i < this.engine.vertices.length; i++) this.engine.vertices[i].copy(snap.verts[i]);
             if (this.engine.updateGeometry) this.engine.updateGeometry();
         }
         if (snap.bump && this._bumpCtx) {
             this._bumpCtx.putImageData(snap.bump, 0, 0);
             if (this._bumpTexture) this._bumpTexture.needsUpdate = true;
         }
-        if (snap.metal && this._metalCtx) {
-            this._metalCtx.putImageData(snap.metal, 0, 0);
-            if (this._metalTexture) this._metalTexture.needsUpdate = true;
-            this._refreshGildVisibility();
-        }
+        var self = this;
+        Object.keys(snap.gild || {}).forEach(function (k) {
+            var layer = self._gildLayers[k];
+            if (layer) {
+                layer.ctx.putImageData(snap.gild[k], 0, 0);
+                layer.texture.needsUpdate = true;
+            }
+        });
+        this._refreshGildVisibility();
         return true;
     };
 
-    // 取顶点 i 处的真实表面法线（笔刷用；拉坯后顶点不在球面，不能用位置归一化）
+    // 顶点 i 处真实表面法线
     ReliefManager.prototype._vertexNormal = function (i) {
         var geo = this.engine.clayGeometry;
         var nAttr = geo && geo.attributes && geo.attributes.normal;
@@ -210,11 +218,9 @@
         return v;
     };
 
-    // ---- 模板转印：把花纹模板画成凹凸贴图（像素级，形状清晰）----
-    // key: 纹样 key；u,v: 落点 UV；size: 花纹占 UV 的比例（宽）
-    // finishKey: 材质预设 key（如 gold/silver）；给了就把同一花纹画进 metalnessMap，
-    //            只让花纹那一小块有金属质感，本体陶器保持非金属。
-    ReliefManager.prototype.applyPattern = function (key, u, v, size, finishKey, preset) {
+    // ---- 模板转印：凹凸 + 可选描金，支持排列 ----
+    // key 纹样；u,v 落点；size UV 比例；finishKey/preset 材质；layout/layoutOpts 排列
+    ReliefManager.prototype.applyPattern = function (key, u, v, size, finishKey, preset, layout, layoutOpts) {
         if (!this.mode) return false;
         var mesh = this.engine.clayMesh;
         if (!mesh || !mesh.material) return false;
@@ -222,10 +228,8 @@
         if (!pm || !pm.createPatternCanvas) return false;
         if (!this._ensureBumpMap()) return false;
         var wantMetal = !!finishKey && finishKey !== 'none' && preset;
-        if (wantMetal && !this._ensureMetalMap(preset)) return false;
 
-        // 1. 生成纯色纹样（保持 alpha）：浮雕=白，阴刻=黑
-        //    createPatternCanvas 画透明底花纹；source-in 填色得到纯色花纹、透明底不变
+        // 花纹 stencil（透明底 → 纯色，保留 alpha）
         var patCv = pm.createPatternCanvas(key, '#000000', SAMPLE_SIZE);
         function makeStencil(fillColor) {
             var c = document.createElement('canvas');
@@ -237,40 +241,38 @@
             cc.fillRect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
             return c;
         }
-        var stencil = makeStencil((this.mode === 'emboss') ? '#ffffff' : '#000000');
-        // 金属度纹样：无论浮雕/阴刻，花纹处都填白（=金属），与凹凸方向无关
-        var metalStencil = wantMetal ? makeStencil('#ffffff') : null;
+        var stencil = makeStencil((this.mode === 'emboss') ? '#ffffff' : '#000000'); // 凹凸：浮雕白/阴刻黑
+        var metalStencil = wantMetal ? makeStencil('#ffffff') : null;               // 描金：花纹处白
 
-        // 2. 快照（顶点 + 当前 bump/metal 画布）
-        this._saveSnapshot();
-
-        // 3. 画到 bump 画布落点（UV 坐标，和花纹 map 同一套映射）
-        var pw = clamp(size, 0.08, 0.6, 0.28) * BUMP_SIZE;
-        var cx = u * BUMP_SIZE;
-        var cy = (1 - v) * BUMP_SIZE; // UV v 向上，canvas y 向下
-        this._bumpCtx.drawImage(stencil, cx - pw / 2, cy - pw / 2, pw, pw);
-        this._bumpTexture.needsUpdate = true;
-        // 3b. 同一落点画进 metalnessMap（白花纹=金属，其余黑底=非金属）
-        if (wantMetal) {
-            this._metalCtx.drawImage(metalStencil, cx - pw / 2, cy - pw / 2, pw, pw);
-            this._metalTexture.needsUpdate = true;
-            // 建立/更新描金叠加层：纯金属色只出现在 alphaMap(白花纹)区域
-            // 同时把陶器本体的 metalnessMap 去掉——避免陶土色地图被局部金属度搞暗
-            if (mesh.material.metalnessMap) {
-                mesh.material.metalnessMap = null;
-                mesh.material.metalness = 0;
-                mesh.material.needsUpdate = true;
-            }
-            this._ensureGildMesh(preset);
+        // 排列中心（single/ring/grid）
+        var centers = [{ u: u, v: v }];
+        if (layout && layout !== 'single' && pm.getLayoutCenters) {
+            centers = pm.getLayoutCenters({ type: layout, count: (layoutOpts && layoutOpts.count) || 8,
+                span: 1, cols: (layoutOpts && layoutOpts.cols) || 3, rows: (layoutOpts && layoutOpts.rows) || 3,
+                spacingU: 0.18, spacingV: 0.18 }, u, v);
+            if (!centers || !centers.length) centers = [{ u: u, v: v }];
         }
 
-        // 4. bumpScale 由 strength 控制
+        this._saveSnapshot();
+        var gildLayer = wantMetal ? this._ensureGildLayer(finishKey, preset) : null;
+        var pw = clamp(size, 0.08, 0.6, 0.28) * BUMP_SIZE;
+        var bumpCtx = this._bumpCtx;
+        var total = 0;
+        centers.forEach(function (c) {
+            var cx = c.u * BUMP_SIZE;
+            var cy = (1 - c.v) * BUMP_SIZE;
+            bumpCtx.drawImage(stencil, cx - pw / 2, cy - pw / 2, pw, pw);
+            if (gildLayer) gildLayer.ctx.drawImage(metalStencil, cx - pw / 2, cy - pw / 2, pw, pw);
+            total++;
+        });
+
+        this._bumpTexture.needsUpdate = true;
+        if (gildLayer) gildLayer.texture.needsUpdate = true;
         mesh.material.bumpScale = this._bumpScale();
-        return true; // 成功（像素级，不再返回"影响顶点数"）
+        return total;
     };
 
-    // ---- 手动笔刷：触点附近顶点沿法线位移（真实几何凹凸，形状由手控制）----
-    // position: 局部坐标触点
+    // ---- 手动笔刷 ----
     ReliefManager.prototype.applyBrush = function (localPosition) {
         if (!this.mode || !this.engine.vertices) return false;
         var sign = this.mode === 'emboss' ? 1 : -1;
@@ -291,21 +293,22 @@
         return affected;
     };
 
-    // 笔画开始：压一份快照，整笔结束后可一次撤销
-    ReliefManager.prototype.beginStroke = function () {
-        this._saveSnapshot();
-    };
+    ReliefManager.prototype.beginStroke = function () { this._saveSnapshot(); };
 
-    // 清空浮雕（把 bump 画布恢复中灰，不动顶点）
     ReliefManager.prototype.clear = function () {
         if (!this._bumpCtx) return;
         this._saveSnapshot();
         this._bumpCtx.fillStyle = '#808080';
         this._bumpCtx.fillRect(0, 0, BUMP_SIZE, BUMP_SIZE);
         if (this._bumpTexture) this._bumpTexture.needsUpdate = true;
+        var self = this;
+        Object.keys(this._gildLayers).forEach(function (k) {
+            var l = self._gildLayers[k];
+            l.ctx.fillStyle = '#000000'; l.ctx.fillRect(0, 0, BUMP_SIZE, BUMP_SIZE); l.texture.needsUpdate = true;
+        });
+        this._refreshGildVisibility();
     };
 
-    // 全局挂载
     if (global.THREE) global.THREE.ReliefManager = ReliefManager;
     if (typeof module !== 'undefined' && module.exports) module.exports = ReliefManager;
 })(typeof window !== 'undefined' ? window : globalThis);
