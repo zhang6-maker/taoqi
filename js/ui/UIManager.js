@@ -17,7 +17,7 @@ class UIManager {
         this.patternManager = (typeof THREE !== 'undefined' && THREE.PatternManager)
             ? new THREE.PatternManager(engine) : null;
         this.reliefManager = (typeof THREE !== 'undefined' && THREE.ReliefManager)
-            ? new THREE.ReliefManager(engine) : null;
+            ? new THREE.ReliefManager(engine, this.patternManager) : null;
         this.reliefBrushMode = false; // 浮雕/阴刻笔刷模式
         this.reliefPickPoint = null;  // 浮雕取点 UV
         this.stampMode = false;      // 盖章模式：点陶器表面直接印花纹

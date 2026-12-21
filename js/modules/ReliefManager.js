@@ -28,8 +28,11 @@
         return Math.max(lo, Math.min(hi, v));
     }
 
-    function ReliefManager(engine) {
+    function ReliefManager(engine, patternManager) {
         this.engine = engine;
+        // 持有真实的 PatternManager 实例，用它画纹样 alpha 图（不能用构造函数 call，this 会错）
+        this.patternManager = patternManager || (global.THREE && global.THREE.PatternManager
+            ? new global.THREE.PatternManager(engine) : null);
         this.mode = null;       // 'emboss' | 'engrave' | null
         this.strength = 0.4;    // 位移强度系数
         this.radius = 0.25;     // 笔刷半径(世界单位)
@@ -90,15 +93,15 @@
         var geo = this.engine.clayGeometry;
         if (!mesh || !geo || !this.engine.vertices) return false;
         var uvAttr = geo.attributes && geo.attributes.uv;
-        var pm = global.THREE.PatternManager;
-        if (!uvAttr || !pm) return false;
+        var pm = this.patternManager;
+        if (!uvAttr || !pm || !pm.createPatternCanvas) return false;
 
         // 生成透明底纹样，用 alpha 当强度图
         var cv = document.createElement('canvas');
         cv.width = SAMPLE_SIZE; cv.height = SAMPLE_SIZE;
         var ctx = cv.getContext('2d');
-        // 透明底画单个纹样（createPatternCanvas 就是透明底）
-        var patCv = pm.prototype.createPatternCanvas.call(pm, key, '#000000', SAMPLE_SIZE);
+        // 透明底画单个纹样（createPatternCanvas 就是透明底）——用真实实例调用，this 正确
+        var patCv = pm.createPatternCanvas(key, '#000000', SAMPLE_SIZE);
         // 把纹样缩放铺到 (u,v,w,h) 对应的采样画布区域
         var cx = u * SAMPLE_SIZE;
         var cy = (1 - v) * SAMPLE_SIZE;
