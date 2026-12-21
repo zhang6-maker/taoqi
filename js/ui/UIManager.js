@@ -882,7 +882,8 @@ class UIManager {
         const mode = this._val('reliefMode', 'emboss');
         this.reliefManager.setMode(mode);
         const key = this._val('reliefPatternType', 'plum');
-        const pt = this.reliefPickPoint || { u: 0.5, v: 0.5 };
+        // 默认落点用正面（球 u=0.5 是背面经度，看不到效果；u=0.25 朝相机）
+        const pt = this.reliefPickPoint || { u: 0.25, v: 0.45 };
         const w = 0.2, h = 0.2; // 纹样占 UV 的比例（深度/范围由滑块控制）
         const affected = this.reliefManager.applyPattern(key, pt.u, pt.v, w, h);
         console.log('浮雕/阴刻应用:', mode, key, '影响顶点:', affected);
@@ -894,16 +895,17 @@ class UIManager {
         this.reliefBrushMode = !this.reliefBrushMode;
         const btn = document.getElementById('reliefBrushModeBtn');
         if (btn) {
-            btn.textContent = this.reliefBrushMode ? '🖌️ 关闭笔刷' : '🖌️ 开启笔刷';
+            btn.textContent = this.reliefBrushMode ? '🖌️ 关闭笔刷（按住左键在陶器上拖动）' : '🖌️ 开启笔刷（按住左键刷）';
             btn.classList.toggle('active', this.reliefBrushMode);
+        }
+        if (this.reliefBrushMode) {
+            alert('浮雕/阴刻笔刷已开启：请在陶器上【按住鼠标左键拖动】来刷出凹凸。');
         }
         if (this.reliefBrushMode) {
             const mode = this._val('reliefMode', 'emboss');
             if (this.reliefManager) this.reliefManager.setMode(mode);
             if (this.patternDialogActive) this.hideAddPatternPanel(); // 与花纹预览互斥
             if (this.stampMode) this.toggleStampMode();
-        } else if (this.reliefManager) {
-            this.reliefManager.commitStroke();
         }
     }
 
@@ -2060,15 +2062,15 @@ class UIManager {
             if (!hit) return;
             self.stampPinned = true; // 已点击定位，等待确认
         });
-        // 浮雕笔刷：按下/抬起控制是否涂抹
+        // 浮雕笔刷：按下开始一笔（压快照供撤销），抬起结束
         canvas.addEventListener('mousedown', function (e) {
-            if (self.reliefBrushMode && e.button === 0) self.isMouseDownForRelief = true;
+            if (self.reliefBrushMode && e.button === 0) {
+                self.isMouseDownForRelief = true;
+                if (self.reliefManager) self.reliefManager.beginStroke(); // 整笔压一份快照，可一次撤销
+            }
         });
         window.addEventListener('mouseup', function () {
-            if (self.isMouseDownForRelief) {
-                self.isMouseDownForRelief = false;
-                if (self.reliefManager) self.reliefManager.commitStroke();
-            }
+            self.isMouseDownForRelief = false;
         });
     }
 

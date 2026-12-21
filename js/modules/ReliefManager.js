@@ -33,7 +33,7 @@
         this.mode = null;       // 'emboss' | 'engrave' | null
         this.strength = 0.4;    // 位移强度系数
         this.radius = 0.25;     // 笔刷半径(世界单位)
-        this._snapshot = null;  // 撤销快照
+        this._undoStack = [];   // 撤销快照栈（每次操作压一份，可连续撤销）
     }
 
     // 设置模式：'emboss' 浮雕 / 'engrave' 阴刻 / null 关闭
@@ -52,26 +52,34 @@
 
     ReliefManager.prototype._saveSnapshot = function () {
         if (!this.engine.vertices) return;
-        this._snapshot = this.engine.vertices.map(function (v) { return v.clone(); });
+        this._undoStack.push(this.engine.vertices.map(function (v) { return v.clone(); }));
+        if (this._undoStack.length > 20) this._undoStack.shift(); // 最多保留 20 步
     };
 
-    // 撤销：恢复到本次浮雕/阴刻前的顶点
+    // 撤销：恢复到上一次操作前的顶点（快照栈）
     ReliefManager.prototype.undo = function () {
-        if (!this._snapshot || !this.engine.vertices) return false;
+        if (!this._undoStack.length || !this.engine.vertices) return false;
+        var snap = this._undoStack.pop();
         for (var i = 0; i < this.engine.vertices.length; i++) {
-            this.engine.vertices[i].copy(this._snapshot[i]);
+            this.engine.vertices[i].copy(snap[i]);
         }
         if (this.engine.updateGeometry) this.engine.updateGeometry();
-        this._snapshot = null;
         return true;
     };
 
-    // 取顶点处的外法线（球面近似：归一化顶点方向）
-    ReliefManager.prototype._vertexNormal = function (vertex) {
-        var n = vertex.clone();
-        var len = n.length();
-        if (len > 1e-6) n.divideScalar(len);
-        return n;
+    // 取顶点 i 处的真实表面法线（从几何体 normal 属性读；拉坯后顶点不在球面，不能用位置归一化）
+    ReliefManager.prototype._vertexNormal = function (i) {
+        var geo = this.engine.clayGeometry;
+        var nAttr = geo && geo.attributes && geo.attributes.normal;
+        if (nAttr) {
+            var n = new THREE.Vector3().fromBufferAttribute(nAttr, i);
+            if (n.lengthSq() > 1e-8) return n.normalize();
+        }
+        // 回退：位置归一化（球体近似）
+        var v = this.engine.vertices[i].clone();
+        var len = v.length();
+        if (len > 1e-6) v.divideScalar(len);
+        return v;
     };
 
     // ---- 模板转印：把花纹模板压成浮雕/阴刻 ----
@@ -111,7 +119,7 @@
             var py = Math.max(0, Math.min(SAMPLE_SIZE - 1, Math.floor((1 - vv) * SAMPLE_SIZE)));
             var alpha = img[(py * SAMPLE_SIZE + px) * 4 + 3] / 255; // 0~1
             if (alpha < 0.06) continue;
-            var n = this._vertexNormal(verts[i]);
+            var n = this._vertexNormal(i);
             var disp = n.multiplyScalar(alpha * strength * sign);
             verts[i].add(disp);
             affected++;
@@ -124,10 +132,10 @@
     // position: 世界坐标触点；engine 会负责 worldToLocal，这里收局部坐标
     ReliefManager.prototype.applyBrush = function (localPosition) {
         if (!this.mode || !this.engine.vertices) return false;
-        if (!this._snapshot) this._saveSnapshot(); // 一次连续笔画共用快照，抬起时由 UI 调 commitStroke 清空
         var sign = this.mode === 'emboss' ? 1 : -1;
         var radius = this.radius;
-        var strength = this.strength * 0.06;
+        // 位移系数提高到 0.25：默认 strength=0.4 时中心单笔位移约 0.1，肉眼可见
+        var strength = this.strength * 0.25;
         var verts = this.engine.vertices;
         var affected = 0;
         for (var i = 0; i < verts.length; i++) {
@@ -135,7 +143,7 @@
             var d = vertex.distanceTo(localPosition);
             if (d >= radius) continue;
             var influence = Math.pow(1 - d / radius, 2);
-            var n = this._vertexNormal(vertex);
+            var n = this._vertexNormal(i);
             vertex.add(n.multiplyScalar(influence * strength * sign));
             affected++;
         }
@@ -143,9 +151,9 @@
         return affected;
     };
 
-    // 笔画结束：丢弃快照（本次笔画不可再用 undo 撤销，撤销由整体 undo 管理）
-    ReliefManager.prototype.commitStroke = function () {
-        this._snapshot = null;
+    // 笔画开始：压一份快照，整笔结束后可一次撤销（UIManager 在 mousedown 时调用）
+    ReliefManager.prototype.beginStroke = function () {
+        this._saveSnapshot();
     };
 
     // 全局挂载
