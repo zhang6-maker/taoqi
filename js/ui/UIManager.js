@@ -2715,7 +2715,7 @@ class UIManager {
         const targetTemp = parseInt(document.getElementById('targetTemp').value);
         // 整体釉色用烧制面板里的专门选择器（找不到时回退旧画笔色，兼容旧页面）
         const overallEl = document.getElementById('overallGlazeColor');
-        const glazeColor = overallEl ? overallEl.value : document.getElementById('glazeColor').value;
+        let glazeColor = overallEl ? overallEl.value : document.getElementById('glazeColor').value;
         
         // 金属釉：解析 metal:key，颜色走 setGlazeColor，metalness/roughness 应用到陶器材质
         let glazeColorForEngine = glazeColor;
