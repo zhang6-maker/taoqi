@@ -574,7 +574,7 @@
                         <label style="font-size:12px;">纹样（点选）：</label>
                         <div id="reliefPatternGallery" style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:5px;"></div>
                         <input type="hidden" id="reliefPatternType" value="plum">
-                        <div style="font-size:11px;color:#666;margin-top:5px;">点"应用"前先在陶器上取点（可选，默认正中间）</div>
+                        <div style="font-size:11px;color:#2b5f8a;margin-top:5px;line-height:1.5;">像盖章一样用：点下方"开启压印"，鼠标移到陶器上会实时显示花纹预览，点击即压成浮雕/阴刻。</div>
                     </div>
                     <div class="slider-group" style="margin:8px 0;">
                         <div class="slider-label"><span style="font-size:12px;">深度</span><span class="slider-value" id="reliefStrengthValue">0.6</span></div>
@@ -585,8 +585,7 @@
                         <input type="range" id="reliefRadius" min="0.05" max="1" step="0.05" value="0.25">
                     </div>
                     <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
-                        <button id="reliefPatternPickBtn" class="action-btn secondary-btn" style="flex:1;">🎯 取点</button>
-                        <button id="reliefApplyBtn" class="action-btn primary-btn" style="flex:1;">✅ 应用</button>
+                        <button id="reliefStampBtn" class="action-btn primary-btn" style="flex:1;">🎯 开启压印（鼠标预览，点击压上）</button>
                     </div>
                     <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
                         <button id="reliefBrushModeBtn" class="action-btn secondary-btn" style="flex:1;">🖌️ 开启笔刷</button>

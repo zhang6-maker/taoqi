@@ -21,6 +21,9 @@ class UIManager {
         this.reliefBrushMode = false; // 浮雕/阴刻笔刷模式
         this.reliefPickPoint = null;  // 浮雕取点 UV
         this.reliefBrushCursor = null; // 浮雕笔刷可见光标（环形，跟随鼠标显示位置/范围）
+        this.reliefStampActive = false; // 浮雕盖章模式：鼠标移动实时预览花纹，点击压印
+        this.reliefPreview = null;      // 浮雕盖章半透明花纹预览贴片
+        this.reliefPendingUV = null;    // 当前预览落点 UV
         this.stampMode = false;      // 盖章模式：点陶器表面直接印花纹
         this.stampPreview = null;    // 盖章预览贴片
         this.stampPending = null;    // 待确认的预览位置（UV+世界点+法线）
@@ -819,8 +822,18 @@ class UIManager {
 
         // 纹样来源切换：模板转印显示纹样画廊，笔刷显示范围滑块
         const sourceSel = document.getElementById('reliefSource');
-        if (sourceSel) sourceSel.addEventListener('change', () => this._updateReliefSourceUI());
+        if (sourceSel) sourceSel.addEventListener('change', () => {
+            this._updateReliefSourceUI();
+            // 切到笔刷时退出压印模式，避免两个模式叠加
+            if (sourceSel.value === 'brush' && this.reliefStampActive) this.toggleReliefStamp();
+        });
         this._updateReliefSourceUI();
+
+        // 浮雕/阴刻切换：刷新预览贴片颜色（浮雕暖色/阴刻冷色）
+        const modeSel = document.getElementById('reliefMode');
+        if (modeSel) modeSel.addEventListener('change', () => {
+            if (this.reliefStampActive) this._refreshReliefPreviewTexture();
+        });
 
         // 强度 / 范围联动到 manager
         const strength = document.getElementById('reliefStrength');
@@ -843,15 +856,9 @@ class UIManager {
             }
         });
 
-        // 取点 / 应用 / 笔刷 / 撤销 / 关闭
-        const pickBtn = document.getElementById('reliefPatternPickBtn');
-        if (pickBtn) pickBtn.addEventListener('click', () => {
-            this.reliefPickMode = !this.reliefPickMode;
-            pickBtn.textContent = this.reliefPickMode ? '🎯 取点中…（点陶器）' : '🎯 取点';
-            pickBtn.classList.toggle('active', this.reliefPickMode);
-        });
-        const applyBtn = document.getElementById('reliefApplyBtn');
-        if (applyBtn) applyBtn.addEventListener('click', () => this.applyReliefPattern());
+        // 压印（盖章式）/ 笔刷 / 撤销 / 关闭
+        const stampBtn = document.getElementById('reliefStampBtn');
+        if (stampBtn) stampBtn.addEventListener('click', () => this.toggleReliefStamp());
         const brushBtn = document.getElementById('reliefBrushModeBtn');
         if (brushBtn) brushBtn.addEventListener('click', () => this.toggleReliefBrush());
         const undoBtn = document.getElementById('reliefUndoBtn');
@@ -871,7 +878,9 @@ class UIManager {
         const panel = document.getElementById('reliefPanel');
         if (panel) panel.style.display = 'none';
         if (this.reliefBrushMode) this.toggleReliefBrush(); // 关面板时退出笔刷
-        this.reliefPickMode = false;
+        if (this.reliefStampActive) this.toggleReliefStamp(); // 关面板时退出压印
+        this._hideReliefPreview();
+        this.reliefPendingUV = null;
     }
 
     _updateReliefSourceUI() {
@@ -879,12 +888,12 @@ class UIManager {
         const src = srcEl ? srcEl.value : 'pattern';
         const patternBlock = document.getElementById('reliefPatternBlock');
         const brushBlock = document.getElementById('reliefBrushBlock');
-        const pickBtn = document.getElementById('reliefPatternPickBtn');
-        const applyBtn = document.getElementById('reliefApplyBtn');
+        const stampBtn = document.getElementById('reliefStampBtn');
+        const brushBtn = document.getElementById('reliefBrushModeBtn');
         if (patternBlock) patternBlock.style.display = (src === 'pattern') ? 'block' : 'none';
         if (brushBlock) brushBlock.style.display = (src === 'brush') ? 'block' : 'none';
-        if (pickBtn) pickBtn.style.display = (src === 'pattern') ? '' : 'none';
-        if (applyBtn) applyBtn.textContent = (src === 'pattern') ? '✅ 应用转印' : '🖌️ 开启笔刷涂抹';
+        if (stampBtn) stampBtn.style.display = (src === 'pattern') ? '' : 'none';
+        if (brushBtn) brushBtn.style.display = (src === 'brush') ? '' : 'none';
     }
 
     // 浮雕纹样缩略图（复用花纹画廊的绘制接口，动态生成所有纹样）
@@ -912,44 +921,85 @@ class UIManager {
             card.onclick = function () {
                 hidden.value = key;
                 self._renderReliefGallery();
+                // 压印模式下选纹样 → 立即刷新陶器上的半透明预览（所见即所得）
+                if (self.reliefStampActive) self._refreshReliefPreviewTexture();
             };
             gallery.appendChild(card);
         });
     }
 
-    // 模板转印应用：把选中纹样压成浮雕/阴刻
-    applyReliefPattern() {
+    // ===== 浮雕盖章模式：像花纹装饰一样用——鼠标移动实时预览，点击压印 =====
+    toggleReliefStamp() {
         if (!this.reliefManager) { alert('浮雕系统未加载'); return; }
         if (!this.engine.clayMesh) { alert('请先创建陶土'); return; }
-        const srcEl = document.getElementById('reliefSource');
-        const src = srcEl ? srcEl.value : 'pattern';
-        if (src === 'brush') { this.toggleReliefBrush(); return; } // 笔刷来源：开启笔刷
+        this.reliefStampActive = !this.reliefStampActive;
+        const btn = document.getElementById('reliefStampBtn');
+        if (btn) {
+            btn.textContent = this.reliefStampActive ? '✅ 压印中（点击陶器压上，再点此关闭）' : '🎯 开启压印（鼠标预览，点击压上）';
+            btn.classList.toggle('active', this.reliefStampActive);
+        }
+        if (this.reliefStampActive) {
+            // 与其他放置模式互斥
+            if (this.reliefBrushMode) this.toggleReliefBrush();
+            if (this.stampMode) this.toggleStampMode();
+            if (this.patternDialogActive) this.hideAddPatternPanel();
+            const mode = this._val('reliefMode', 'emboss');
+            this.reliefManager.setMode(mode);
+            this._refreshReliefPreviewTexture();
+        } else {
+            this._hideReliefPreview();
+            this.reliefPendingUV = null;
+        }
+    }
 
+    // 浮雕盖章预览贴片：半透明真实花纹，跟随鼠标（所见即所得）
+    _ensureReliefPreview() {
+        if (this.reliefPreview) return this.reliefPreview;
+        const geo = new THREE.PlaneGeometry(1, 1);
+        const mat = new THREE.MeshBasicMaterial({
+            transparent: true, opacity: 0.65,
+            side: THREE.DoubleSide, depthWrite: false, depthTest: false
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.renderOrder = 999;
+        this.engine.scene.add(mesh);
+        this.reliefPreview = mesh;
+        this._refreshReliefPreviewTexture();
+        return mesh;
+    }
+
+    _refreshReliefPreviewTexture() {
+        if (!this.reliefPreview || !this.patternManager) return;
+        const key = this._val('reliefPatternType', 'plum');
+        const mode = this._val('reliefMode', 'emboss');
+        // 浮雕暖色、阴刻冷色，直观区分
+        const color = mode === 'engrave' ? '#2b7fa8' : '#b5651d';
+        const cv = this.patternManager.createPatternCanvas(key, color, 256);
+        const tex = new THREE.CanvasTexture(cv);
+        if (this.reliefPreview.material.map) this.reliefPreview.material.map.dispose();
+        this.reliefPreview.material.map = tex;
+        this.reliefPreview.material.needsUpdate = true;
+    }
+
+    _hideReliefPreview() {
+        if (this.reliefPreview) this.reliefPreview.visible = false;
+    }
+
+    // 点击陶器：在预览落点压印（盖章式，直接生效，无需再点确认）
+    applyReliefPattern() {
+        if (!this.reliefManager || !this.engine.clayMesh) return;
         const mode = this._val('reliefMode', 'emboss');
         this.reliefManager.setMode(mode);
-        // 应用时主动读滑块当前值（不依赖用户先拖动滑块，否则 strength 停在默认 0.4 太弱）
         const strengthEl = document.getElementById('reliefStrength');
         if (strengthEl) this.reliefManager.setStrength(parseFloat(strengthEl.value) || 0.6);
         const key = this._val('reliefPatternType', 'plum');
-        // 默认落点：raycast 屏幕中心取陶器表面 UV（相机可旋转，永远落在看得见的正面）
-        let pt = this.reliefPickPoint;
-        if (!pt) {
-            const canvas = document.getElementById('designCanvas');
-            if (canvas) {
-                const r = canvas.getBoundingClientRect();
-                const hit = this._raycastClay({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
-                if (hit && hit.uv) pt = { u: hit.uv.x, v: hit.uv.y };
-            }
-            if (!pt) pt = { u: 0.336, v: 0.609 }; // 回退：初始相机正对面的 UV
-        }
-        // 花纹占 bump 画布的 UV 比例（凹凸贴图是像素级采样，不再受顶点密度限制）
+        const pt = this.reliefPendingUV || { u: 0.336, v: 0.609 };
         const size = 0.3;
         const ok = this.reliefManager.applyPattern(key, pt.u, pt.v, size);
-        console.log('浮雕/阴刻应用(凹凸贴图):', mode, key, '成功:', ok);
-        this.reliefPickPoint = null;
+        console.log('浮雕/阴刻压印:', mode, key, 'UV', pt.u.toFixed(3), pt.v.toFixed(3), '成功:', ok);
     }
 
-    // 开关笔刷模式：开启后鼠标在陶器上移动即刷出凸/凹
+    // 开关笔刷模式：开启后鼠标在陶器上拖动即刷出凸/凹
     toggleReliefBrush() {
         this.reliefBrushMode = !this.reliefBrushMode;
         const btn = document.getElementById('reliefBrushModeBtn');
@@ -958,19 +1008,20 @@ class UIManager {
             btn.classList.toggle('active', this.reliefBrushMode);
         }
         if (this.reliefBrushMode) {
-            // 自动切到"手动笔刷"来源，让"范围"滑块显示出来（否则用户找不到大小控制）
+            // 自动切到"手动笔刷"来源，让"范围"滑块显示出来
             const sourceSel = document.getElementById('reliefSource');
             if (sourceSel && sourceSel.value !== 'brush') {
                 sourceSel.value = 'brush';
                 this._updateReliefSourceUI();
             }
+            if (this.reliefStampActive) this.toggleReliefStamp();
+            if (this.stampMode) this.toggleStampMode();
+            if (this.patternDialogActive) this.hideAddPatternPanel();
             const mode = this._val('reliefMode', 'emboss');
             if (this.reliefManager) this.reliefManager.setMode(mode);
-            if (this.patternDialogActive) this.hideAddPatternPanel(); // 与花纹预览互斥
-            if (this.stampMode) this.toggleStampMode();
-            console.log('浮雕笔刷已开启：陶器上会出现环形光标显示位置/范围，按住左键拖动刷出凹凸。');
+            console.log('浮雕笔刷已开启：陶器上出现环形光标，按住左键拖动刷出凹凸。');
         } else {
-            this._hideReliefBrushCursor(); // 关闭笔刷隐藏光标
+            this._hideReliefBrushCursor();
         }
     }
 
@@ -1967,8 +2018,9 @@ class UIManager {
         }
         if (params) params.style.display = this.stampMode ? 'block' : 'none';
         if (this.stampMode) {
-            // 和弹窗实时预览互斥：开盖章先关弹窗预览，避免两个半透明贴片同时显示
+            // 和其他放置模式互斥：开盖章先关弹窗预览和浮雕压印，避免两个半透明贴片同时显示
             if (this.patternDialogActive) this.hideAddPatternPanel();
+            if (this.reliefStampActive) this.toggleReliefStamp();
             this._renderStampGallery();
         }
         if (!this.stampMode) {
@@ -2075,6 +2127,21 @@ class UIManager {
                 }
                 return;
             }
+            // 浮雕压印模式：半透明花纹预览跟随鼠标，点击即压（和盖章同款交互）
+            if (self.reliefStampActive) {
+                const hit = self._raycastClay(e);
+                if (!hit) { self._hideReliefPreview(); self.reliefPendingUV = null; return; }
+                const preview = self._ensureReliefPreview();
+                preview.visible = true;
+                preview.position.copy(hit.point);
+                const n = hit.face && hit.face.normal ? hit.face.normal.clone() : new THREE.Vector3(0, 0, 1);
+                n.transformDirection(self.engine.clayMesh.matrixWorld);
+                preview.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+                const sz = 0.3; // 与 applyPattern 的 size 一致，预览多大压出来多大
+                preview.scale.set(sz, sz, 1);
+                self.reliefPendingUV = { u: hit.uv ? hit.uv.x : 0.5, v: hit.uv ? hit.uv.y : 0.5 };
+                return;
+            }
             // 弹窗实时预览：打开弹窗后，鼠标在陶器上移动即可随时移动预览位置
             if (self.patternDialogActive) {
                 if (!self.dialogPreview) return;
@@ -2107,18 +2174,14 @@ class UIManager {
                 normal: n.clone()
             };
         });
-        // 点击陶器：钉住预览（不再直接添加），提示用户确认或取消
+        // 点击陶器：浮雕压印直接生效 / 花纹盖章钉住待确认
         canvas.addEventListener('click', function (e) {
-            // 浮雕取点：给模板转印定位（U,V）
-            if (self.reliefPickMode) {
+            // 浮雕压印：在预览落点直接压成浮雕/阴刻（盖章式，所见即所得）
+            if (self.reliefStampActive) {
                 const hit = self._raycastClay(e);
-                if (hit && hit.uv) {
-                    self.reliefPickPoint = { u: hit.uv.x, v: hit.uv.y };
-                    self.reliefPickMode = false;
-                    const pb = document.getElementById('reliefPatternPickBtn');
-                    if (pb) { pb.textContent = '🎯 取点'; pb.classList.remove('active'); }
-                    console.log('浮雕取点 UV:', self.reliefPickPoint);
-                }
+                if (!hit || !hit.uv) return;
+                self.reliefPendingUV = { u: hit.uv.x, v: hit.uv.y };
+                self.applyReliefPattern();
                 return;
             }
             if (!self.stampMode) return;
