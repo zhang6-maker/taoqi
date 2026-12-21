@@ -20,6 +20,7 @@ class UIManager {
             ? new THREE.ReliefManager(engine, this.patternManager) : null;
         this.reliefBrushMode = false; // 浮雕/阴刻笔刷模式
         this.reliefPickPoint = null;  // 浮雕取点 UV
+        this.reliefBrushCursor = null; // 浮雕笔刷可见光标（环形，跟随鼠标显示位置/范围）
         this.stampMode = false;      // 盖章模式：点陶器表面直接印花纹
         this.stampPreview = null;    // 盖章预览贴片
         this.stampPending = null;    // 待确认的预览位置（UV+世界点+法线）
@@ -773,6 +774,44 @@ class UIManager {
     }
 
     // ---- 浮雕 / 阴刻 ----
+    // 浮雕笔刷可见光标：环形圈贴在陶器表面，实时显示笔刷落点与覆盖范围
+    _ensureReliefBrushCursor() {
+        if (this.reliefBrushCursor) return this.reliefBrushCursor;
+        var geo = new THREE.TorusGeometry(1, 0.045, 8, 48); // 半径1，缩放时按 radius 调
+        var mat = new THREE.MeshBasicMaterial({
+            color: 0xffb347, transparent: true, opacity: 0.9,
+            depthWrite: false, depthTest: false, side: THREE.DoubleSide
+        });
+        var mesh = new THREE.Mesh(geo, mat);
+        mesh.renderOrder = 998;
+        mesh.visible = false;
+        this.engine.scene.add(mesh);
+        this.reliefBrushCursor = mesh;
+        return mesh;
+    }
+
+    // 更新笔刷光标位置/半径/颜色。hit 为 raycast 命中（含 point/face）；无 hit 则隐藏
+    _updateReliefBrushCursor(hit) {
+        if (!this.reliefBrushMode) return;
+        var cursor = this._ensureReliefBrushCursor();
+        if (!hit) { cursor.visible = false; return; }
+        var r = (this.reliefManager && this.reliefManager.radius) || 0.25;
+        cursor.position.copy(hit.point);
+        // 朝向表面法线：Torus 默认法线是 +Z，把 +Z 对齐到命中点世界法线
+        var n = (hit.face && hit.face.normal) ? hit.face.normal.clone() : new THREE.Vector3(0, 0, 1);
+        n.transformDirection(this.engine.clayMesh.matrixWorld);
+        cursor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n.normalize());
+        cursor.scale.set(r, r, r);
+        // 浮雕暖色、阴刻冷色
+        var mode = this.reliefManager ? this.reliefManager.mode : 'emboss';
+        cursor.material.color.setHex(mode === 'engrave' ? 0x4fc3f7 : 0xffb347);
+        cursor.visible = true;
+    }
+
+    _hideReliefBrushCursor() {
+        if (this.reliefBrushCursor) this.reliefBrushCursor.visible = false;
+    }
+
     _setupReliefControls() {
         const self = this;
         const openBtn = document.getElementById('showReliefPanelBtn');
@@ -794,7 +833,14 @@ class UIManager {
         if (radius) radius.addEventListener('input', () => {
             const l = document.getElementById('reliefRadiusValue');
             if (l) l.textContent = radius.value;
-            if (this.reliefManager) this.reliefManager.setRadius(parseFloat(radius.value));
+            if (this.reliefManager) {
+                this.reliefManager.setRadius(parseFloat(radius.value));
+                // 光标实时反映新半径（鼠标没动也能看到大小变化）
+                if (this.reliefBrushCursor && this.reliefBrushCursor.visible) {
+                    const r = this.reliefManager.radius;
+                    this.reliefBrushCursor.scale.set(r, r, r);
+                }
+            }
         });
 
         // 取点 / 应用 / 笔刷 / 撤销 / 关闭
@@ -908,17 +954,23 @@ class UIManager {
         this.reliefBrushMode = !this.reliefBrushMode;
         const btn = document.getElementById('reliefBrushModeBtn');
         if (btn) {
-            btn.textContent = this.reliefBrushMode ? '🖌️ 关闭笔刷（按住左键在陶器上拖动）' : '🖌️ 开启笔刷（按住左键刷）';
+            btn.textContent = this.reliefBrushMode ? '🖌️ 关闭笔刷' : '🖌️ 开启笔刷（按住左键在陶器上拖动）';
             btn.classList.toggle('active', this.reliefBrushMode);
         }
         if (this.reliefBrushMode) {
-            alert('浮雕/阴刻笔刷已开启：请在陶器上【按住鼠标左键拖动】来刷出凹凸。');
-        }
-        if (this.reliefBrushMode) {
+            // 自动切到"手动笔刷"来源，让"范围"滑块显示出来（否则用户找不到大小控制）
+            const sourceSel = document.getElementById('reliefSource');
+            if (sourceSel && sourceSel.value !== 'brush') {
+                sourceSel.value = 'brush';
+                this._updateReliefSourceUI();
+            }
             const mode = this._val('reliefMode', 'emboss');
             if (this.reliefManager) this.reliefManager.setMode(mode);
             if (this.patternDialogActive) this.hideAddPatternPanel(); // 与花纹预览互斥
             if (this.stampMode) this.toggleStampMode();
+            console.log('浮雕笔刷已开启：陶器上会出现环形光标显示位置/范围，按住左键拖动刷出凹凸。');
+        } else {
+            this._hideReliefBrushCursor(); // 关闭笔刷隐藏光标
         }
     }
 
@@ -2012,15 +2064,14 @@ class UIManager {
         const self = this;
         // 鼠标移动：半透明真实纹样预览跟随陶器表面（确认前可一直移动）
         canvas.addEventListener('mousemove', function (e) {
-            // 浮雕/阴刻笔刷：鼠标在陶器上按住移动即刷出凸/凹
+            // 浮雕/阴刻笔刷：光标始终跟随鼠标显示位置/范围；按住左键才真正刷
             if (self.reliefBrushMode && self.reliefManager) {
-                if (self.isMouseDownForRelief) {
-                    const hit = self._raycastClay(e);
-                    if (hit) {
-                        const local = hit.point.clone();
-                        self.engine.clayMesh.worldToLocal(local);
-                        self.reliefManager.applyBrush(local);
-                    }
+                const hit = self._raycastClay(e);
+                self._updateReliefBrushCursor(hit); // 光标跟随（不按也显示，让位置/大小可见）
+                if (self.isMouseDownForRelief && hit) {
+                    const local = hit.point.clone();
+                    self.engine.clayMesh.worldToLocal(local);
+                    self.reliefManager.applyBrush(local);
                 }
                 return;
             }
