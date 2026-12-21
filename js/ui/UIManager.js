@@ -870,6 +870,8 @@ class UIManager {
             const el = document.getElementById(id);
             if (el) el.addEventListener('change', () => this._refreshReliefLayoutPreview());
         }, this);
+        const rot = document.getElementById('reliefRotation');
+        if (rot) rot.addEventListener('input', () => this._refreshReliefLayoutPreview());
 
         // 纹样来源切换：模板转印显示纹样画廊，笔刷显示范围滑块
         const sourceSel = document.getElementById('reliefSource');
@@ -991,6 +993,9 @@ class UIManager {
         const cnt = document.getElementById('reliefCountValue');
         const cntEl = document.getElementById('reliefCount');
         if (cnt && cntEl) cnt.textContent = cntEl.value;
+        const rotEl = document.getElementById('reliefRotation');
+        const rotLabel = document.getElementById('reliefRotationValue');
+        if (rotEl && rotLabel) rotLabel.textContent = rotEl.value + '°';
         this._updateReliefSpacingLabel();
         if (this.reliefStampActive) this._showReliefPreviewAtPending(this._reliefSize());
     }
@@ -1111,6 +1116,7 @@ class UIManager {
         // 主贴片放第一个中心
         this._placePreviewAtUV(preview, centers[0].u, centers[0].v);
         this._scaleReliefPreview(preview, sz, centers[0].v);
+        this._rotateReliefPreview(preview);
         preview.visible = true;
         // 其余单元用 ghost 贴片（复用主贴片的 geometry/material）
         const needed = Math.max(0, centers.length - 1);
@@ -1129,8 +1135,17 @@ class UIManager {
             const c = centers[i + 1];
             this._placePreviewAtUV(g, c.u, c.v);
             this._scaleReliefPreview(g, sz, c.v);
+            this._rotateReliefPreview(g);
             g.visible = true;
         }
+    }
+
+    // 绕贴片法线(局部 Z)旋转花纹，匹配压印时的 rotation
+    _rotateReliefPreview(mesh) {
+        const deg = parseFloat(this._val('reliefRotation', 0)) || 0;
+        if (!deg) return;
+        mesh.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(0, 0, 1), deg * Math.PI / 180));
     }
 
     // 隐藏所有浮雕预览（主 + ghost）
@@ -1181,7 +1196,8 @@ class UIManager {
             spacingV: spacing
         };
         // applyPattern：bump 管凹凸 + 描金层(alphaMap 白花纹)只让花纹处显示纯金属色 + 排列
-        const n = this.reliefManager.applyPattern(key, pt.u, pt.v, size, finish, preset, layout, layoutOpts);
+        const rotation = parseFloat(this._val('reliefRotation', 0)) || 0;
+        const n = this.reliefManager.applyPattern(key, pt.u, pt.v, size, finish, preset, layout, layoutOpts, rotation);
         console.log('浮雕/阴刻压印:', mode, key, 'UV', pt.u.toFixed(3), pt.v.toFixed(3), '材质:', finish, '排列:', layout, '单元:', n);
     }
 

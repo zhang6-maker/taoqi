@@ -223,7 +223,7 @@
 
     // ---- 模板转印：凹凸 + 可选描金，支持排列 ----
     // key 纹样；u,v 落点；size UV 比例；finishKey/preset 材质；layout/layoutOpts 排列
-    ReliefManager.prototype.applyPattern = function (key, u, v, size, finishKey, preset, layout, layoutOpts) {
+    ReliefManager.prototype.applyPattern = function (key, u, v, size, finishKey, preset, layout, layoutOpts, rotation) {
         if (!this.mode) return false;
         var mesh = this.engine.clayMesh;
         if (!mesh || !mesh.material) return false;
@@ -271,8 +271,21 @@
         // 在每个中心画一个单元：做逆畸变补偿（球面 UV 横向拉伸）+ 跨接缝补画。
         // 和花纹系统 _drawUnit 完全同一套逻辑，这样环绕/网格的花纹不会拉扁、接缝不断。
         function drawUnit(cx, cy, drawW, drawH) {
-            bumpCtx.drawImage(stencil, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
-            if (gildLayer) gildLayer.ctx.drawImage(metalStencil, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+            var rad = (rotation || 0) * Math.PI / 180;
+            // 围绕单元中心旋转：translate 到中心 → rotate → 正常画 → restore
+            bumpCtx.save();
+            bumpCtx.translate(cx, cy);
+            if (rad) bumpCtx.rotate(rad);
+            bumpCtx.drawImage(stencil, -drawW / 2, -drawH / 2, drawW, drawH);
+            bumpCtx.restore();
+            if (gildLayer) {
+                var gctx = gildLayer.ctx;
+                gctx.save();
+                gctx.translate(cx, cy);
+                if (rad) gctx.rotate(rad);
+                gctx.drawImage(metalStencil, -drawW / 2, -drawH / 2, drawW, drawH);
+                gctx.restore();
+            }
         }
         centers.forEach(function (c) {
             var dist = pm._distortionAt ? pm._distortionAt(c.v) : { lateral: 1, longi: 1 };
@@ -281,8 +294,9 @@
             var drawH = baseW / (dist.longi || 1);
             var cx = c.u * BUMP_SIZE;
             var cy = (1 - c.v) * BUMP_SIZE;
-            // 跨接缝补画：单元碰到左右边界就在另一侧再画一份，配合 wrapS 无缝衔接
-            var halfW = drawW / 2;
+            // 跨接缝补画：单元碰到左右边界就在另一侧再画一份，配合 wrapS 无缝衔接。
+            // 旋转后外接半径取宽高最大值，避免斜着排时边角被裁。
+            var halfW = Math.max(drawW, drawH) / 2;
             drawUnit(cx, cy, drawW, drawH);
             if (c.slotU != null) {
                 if (cx - halfW < 0) drawUnit(cx + BUMP_SIZE, cy, drawW, drawH);

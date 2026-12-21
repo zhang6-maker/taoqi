@@ -578,9 +578,14 @@ class SculptEngine extends EventEmitter {
         
         // 窑炉内部
         const innerGeometry = new THREE.CylinderGeometry(2.5, 2.5, 3.5, 16);
-        const innerMaterial = new THREE.MeshLambertMaterial({ 
+        const innerMaterial = new THREE.MeshLambertMaterial({
             color: 0x654321,
-            side: THREE.BackSide
+            side: THREE.BackSide,
+            // 内壁半透明，否则从窑炉外只能看到这层深色内壁、把陶器和花纹/描金全挡住，
+            // 用户切换烧制模式会以为材质丢了。保留窑炉外形但能看见里面的陶器。
+            transparent: true,
+            opacity: 0.18,
+            depthWrite: false
         });
         const innerKiln = new THREE.Mesh(innerGeometry, innerMaterial);
         innerKiln.position.y = 1.18; // 与陶器同高度
