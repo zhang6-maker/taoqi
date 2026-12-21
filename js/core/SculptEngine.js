@@ -131,7 +131,7 @@ class SculptEngine extends EventEmitter {
         // 釉色系统
         this.glazingMode = false;
         this.currentGlazeColor = new THREE.Color(0xffffff);
-        this.brushSize = 0.15;
+        this.brushSize = 0.1;
         this.brushHardness = 0.5;
         this.showThicknessMap = false;
         this.vertexColors = null;
@@ -1252,6 +1252,8 @@ class SculptEngine extends EventEmitter {
     onMouseUp(event) {
         this.isMouseDown = false;
         this.isSculpting = false;
+        // 笔画结束：清掉上釉落点节流记录，下一笔从落点重新染
+        this._lastGlazePoint = null;
         this.endRotation();
         if (this.isTranslating) {
             this.endTranslation();
@@ -5267,42 +5269,48 @@ class SculptEngine extends EventEmitter {
         const brushHardness = this.brushHardness;
         const glazeColor = this.currentGlazeColor;
         const thicknessIncrement = 0.05;
-        
+
+        // 写字糊的根因：pointermove 每一帧都染，同一位置反复叠加 0.3 逐帧饱和 → 颜色向外扩散糊成一团。
+        // 修法①：落点节流——距上次落点太近就不染（同一笔不重复染同一片）。
+        if (this._lastGlazePoint) {
+            const step = position.distanceTo(this._lastGlazePoint);
+            if (step < brushRadius * 0.3) return; // 移动不足 30% 笔刷半径，跳过
+        }
+        this._lastGlazePoint = position.clone();
+
+        // 修法②：硬度用连续指数（1→8），边缘随滑块平滑变化，不再三档跳变；
+        // 修法③：单次落笔 mixFactor 提高到 0.55，一笔到位，靠"去重"而非"重复涂抹"上色。
+        const exponent = 1 + brushHardness * 7;
+        const mixBase = 0.55;
+
         let affectedVertices = 0;
-        
+
         for (let i = 0; i < this.vertices.length; i++) {
             const vertex = this.vertices[i];
             const distance = vertex.distanceTo(position);
-            
+
             if (distance < brushRadius) {
                 const normalizedDistance = distance / brushRadius;
-                
-                let influence;
-                if (brushHardness < 0.3) {
-                    influence = Math.pow(1 - normalizedDistance, 2);
-                } else if (brushHardness < 0.7) {
-                    influence = Math.pow(1 - normalizedDistance, 3);
-                } else {
-                    influence = Math.pow(1 - normalizedDistance, 5);
-                }
-                
+                // 硬度指数越大，边缘衰减越快、笔画越锐利
+                const influence = Math.pow(1 - normalizedDistance, exponent);
+
                 if (influence > 0.01) {
                     const currentR = this.vertexColors[i * 3];
                     const currentG = this.vertexColors[i * 3 + 1];
                     const currentB = this.vertexColors[i * 3 + 2];
-                    
-                    const mixFactor = influence * 0.3;
+
+                    const mixFactor = influence * mixBase;
                     this.vertexColors[i * 3] = currentR + (glazeColor.r - currentR) * mixFactor;
                     this.vertexColors[i * 3 + 1] = currentG + (glazeColor.g - currentG) * mixFactor;
                     this.vertexColors[i * 3 + 2] = currentB + (glazeColor.b - currentB) * mixFactor;
-                    
+
                     this.glazeThickness[i] = Math.min(1.0, this.glazeThickness[i] + thicknessIncrement * influence);
-                    
+
                     affectedVertices++;
                 }
             }
         }
-        
+
         if (affectedVertices > 0) {
             const colorAttribute = this.clayGeometry.attributes.color;
             for (let i = 0; i < this.vertices.length; i++) {
@@ -5359,7 +5367,7 @@ class SculptEngine extends EventEmitter {
     }
     
     setBrushSize(size) {
-        this.brushSize = Math.max(0.05, Math.min(0.5, size));
+        this.brushSize = Math.max(0.02, Math.min(0.3, size));
         console.log('画笔大小:', this.brushSize);
     }
     

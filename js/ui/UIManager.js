@@ -8,7 +8,7 @@ class UIManager {
         
         this.isGlazingMode = false;
         
-        this.brushSize = 0.15;
+        this.brushSize = 0.1;
         this.brushHardness = 0.5;
         this.glazeGloss = 0.8;
         this.glazeColor = '#ffffff';
@@ -16,6 +16,10 @@ class UIManager {
         // 花纹装饰系统（贴花转印/喷花/辊筒印花）
         this.patternManager = (typeof THREE !== 'undefined' && THREE.PatternManager)
             ? new THREE.PatternManager(engine) : null;
+        this.reliefManager = (typeof THREE !== 'undefined' && THREE.ReliefManager)
+            ? new THREE.ReliefManager(engine) : null;
+        this.reliefBrushMode = false; // 浮雕/阴刻笔刷模式
+        this.reliefPickPoint = null;  // 浮雕取点 UV
         this.stampMode = false;      // 盖章模式：点陶器表面直接印花纹
         this.stampPreview = null;    // 盖章预览贴片
         this.stampPending = null;    // 待确认的预览位置（UV+世界点+法线）
@@ -42,10 +46,13 @@ class UIManager {
     }
 
     _detachPatternPanelToBody() {
-        const panel = document.getElementById('addPatternPanel');
-        if (panel && panel.parentElement !== document.body) {
-            document.body.appendChild(panel);
-        }
+        // 花纹弹窗和浮雕弹窗都嵌在 .control-panel 内（backdrop-filter 包含块），移到 body 才能相对视口定位
+        ['addPatternPanel', 'reliefPanel'].forEach(function (id) {
+            const panel = document.getElementById(id);
+            if (panel && panel.parentElement !== document.body) {
+                document.body.appendChild(panel);
+            }
+        });
     }
     
     _initializeEventListeners() {
@@ -79,6 +86,7 @@ class UIManager {
         this._setupClayControls();
         this._setupGlazeControls();
         this._setupPatternControls();
+        this._setupReliefControls();
         this._setupStampInteraction();
         this._setupLayerDrag();
         this._setupFiringControls();
@@ -764,6 +772,146 @@ class UIManager {
         if (gridRow) gridRow.style.display = (t === 'grid') ? 'block' : 'none';
     }
 
+    // ---- 浮雕 / 阴刻 ----
+    _setupReliefControls() {
+        const self = this;
+        const openBtn = document.getElementById('showReliefPanelBtn');
+        if (openBtn) openBtn.addEventListener('click', () => this.showReliefPanel());
+
+        // 纹样来源切换：模板转印显示纹样画廊，笔刷显示范围滑块
+        const sourceSel = document.getElementById('reliefSource');
+        if (sourceSel) sourceSel.addEventListener('change', () => this._updateReliefSourceUI());
+        this._updateReliefSourceUI();
+
+        // 强度 / 范围联动到 manager
+        const strength = document.getElementById('reliefStrength');
+        if (strength) strength.addEventListener('input', () => {
+            const l = document.getElementById('reliefStrengthValue');
+            if (l) l.textContent = strength.value;
+            if (this.reliefManager) this.reliefManager.setStrength(parseFloat(strength.value));
+        });
+        const radius = document.getElementById('reliefRadius');
+        if (radius) radius.addEventListener('input', () => {
+            const l = document.getElementById('reliefRadiusValue');
+            if (l) l.textContent = radius.value;
+            if (this.reliefManager) this.reliefManager.setRadius(parseFloat(radius.value));
+        });
+
+        // 取点 / 应用 / 笔刷 / 撤销 / 关闭
+        const pickBtn = document.getElementById('reliefPatternPickBtn');
+        if (pickBtn) pickBtn.addEventListener('click', () => {
+            this.reliefPickMode = !this.reliefPickMode;
+            pickBtn.textContent = this.reliefPickMode ? '🎯 取点中…（点陶器）' : '🎯 取点';
+            pickBtn.classList.toggle('active', this.reliefPickMode);
+        });
+        const applyBtn = document.getElementById('reliefApplyBtn');
+        if (applyBtn) applyBtn.addEventListener('click', () => this.applyReliefPattern());
+        const brushBtn = document.getElementById('reliefBrushModeBtn');
+        if (brushBtn) brushBtn.addEventListener('click', () => this.toggleReliefBrush());
+        const undoBtn = document.getElementById('reliefUndoBtn');
+        if (undoBtn) undoBtn.addEventListener('click', () => this.undoRelief());
+        const cancelBtn = document.getElementById('reliefCancelBtn');
+        if (cancelBtn) cancelBtn.addEventListener('click', () => this.hideReliefPanel());
+    }
+
+    showReliefPanel() {
+        const panel = document.getElementById('reliefPanel');
+        if (panel) panel.style.display = 'block';
+        this._renderReliefGallery();
+        this._updateReliefSourceUI();
+    }
+
+    hideReliefPanel() {
+        const panel = document.getElementById('reliefPanel');
+        if (panel) panel.style.display = 'none';
+        if (this.reliefBrushMode) this.toggleReliefBrush(); // 关面板时退出笔刷
+        this.reliefPickMode = false;
+    }
+
+    _updateReliefSourceUI() {
+        const srcEl = document.getElementById('reliefSource');
+        const src = srcEl ? srcEl.value : 'pattern';
+        const patternBlock = document.getElementById('reliefPatternBlock');
+        const brushBlock = document.getElementById('reliefBrushBlock');
+        const pickBtn = document.getElementById('reliefPatternPickBtn');
+        const applyBtn = document.getElementById('reliefApplyBtn');
+        if (patternBlock) patternBlock.style.display = (src === 'pattern') ? 'block' : 'none';
+        if (brushBlock) brushBlock.style.display = (src === 'brush') ? 'block' : 'none';
+        if (pickBtn) pickBtn.style.display = (src === 'pattern') ? '' : 'none';
+        if (applyBtn) applyBtn.textContent = (src === 'pattern') ? '✅ 应用转印' : '🖌️ 开启笔刷涂抹';
+    }
+
+    // 浮雕纹样缩略图（复用花纹画廊的绘制接口，动态生成所有纹样）
+    _renderReliefGallery() {
+        const gallery = document.getElementById('reliefPatternGallery');
+        const hidden = document.getElementById('reliefPatternType');
+        if (!gallery || !hidden || !this.patternManager) return;
+        const keys = this.patternManager.getPatternKeys();
+        const current = hidden.value || 'plum';
+        const self = this;
+        gallery.innerHTML = '';
+        keys.forEach(function (key) {
+            const card = document.createElement('div');
+            const selected = (key === current);
+            card.style.cssText = 'border:2px solid ' + (selected ? '#2b5f8a' : '#ddd') + ';border-radius:5px;padding:3px;cursor:pointer;text-align:center;background:' + (selected ? '#f0f6ff' : '#fff') + ';';
+            const cv = document.createElement('canvas');
+            cv.width = 48; cv.height = 48;
+            const ctx = cv.getContext('2d');
+            self.patternManager.drawPatternToCanvas(ctx, key, '#333333', 3, 3, 42);
+            const label = document.createElement('div');
+            label.style.cssText = 'font-size:10px;margin-top:2px;';
+            label.textContent = self.patternManager.getPatternName(key);
+            card.appendChild(cv);
+            card.appendChild(label);
+            card.onclick = function () {
+                hidden.value = key;
+                self._renderReliefGallery();
+            };
+            gallery.appendChild(card);
+        });
+    }
+
+    // 模板转印应用：把选中纹样压成浮雕/阴刻
+    applyReliefPattern() {
+        if (!this.reliefManager) { alert('浮雕系统未加载'); return; }
+        if (!this.engine.clayMesh) { alert('请先创建陶土'); return; }
+        const srcEl = document.getElementById('reliefSource');
+        const src = srcEl ? srcEl.value : 'pattern';
+        if (src === 'brush') { this.toggleReliefBrush(); return; } // 笔刷来源：开启笔刷
+
+        const mode = this._val('reliefMode', 'emboss');
+        this.reliefManager.setMode(mode);
+        const key = this._val('reliefPatternType', 'plum');
+        const pt = this.reliefPickPoint || { u: 0.5, v: 0.5 };
+        const w = 0.2, h = 0.2; // 纹样占 UV 的比例（深度/范围由滑块控制）
+        const affected = this.reliefManager.applyPattern(key, pt.u, pt.v, w, h);
+        console.log('浮雕/阴刻应用:', mode, key, '影响顶点:', affected);
+        this.reliefPickPoint = null;
+    }
+
+    // 开关笔刷模式：开启后鼠标在陶器上移动即刷出凸/凹
+    toggleReliefBrush() {
+        this.reliefBrushMode = !this.reliefBrushMode;
+        const btn = document.getElementById('reliefBrushModeBtn');
+        if (btn) {
+            btn.textContent = this.reliefBrushMode ? '🖌️ 关闭笔刷' : '🖌️ 开启笔刷';
+            btn.classList.toggle('active', this.reliefBrushMode);
+        }
+        if (this.reliefBrushMode) {
+            const mode = this._val('reliefMode', 'emboss');
+            if (this.reliefManager) this.reliefManager.setMode(mode);
+            if (this.patternDialogActive) this.hideAddPatternPanel(); // 与花纹预览互斥
+            if (this.stampMode) this.toggleStampMode();
+        } else if (this.reliefManager) {
+            this.reliefManager.commitStroke();
+        }
+    }
+
+    undoRelief() {
+        if (!this.reliefManager) return;
+        if (this.reliefManager.undo()) console.log('浮雕/阴刻已撤销');
+    }
+
     _setupFiringControls() {
         const presetButtons = document.querySelectorAll('.preset-btn[data-preset]');
         presetButtons.forEach(btn => {
@@ -937,6 +1085,9 @@ class UIManager {
                 // 离开烧制模式时关掉盖章和弹窗预览，避免塑形时误印花纹/预览残留
                 if (this.stampMode) this.toggleStampMode();
                 if (this.patternDialogActive) this.hideAddPatternPanel();
+                // 浮雕面板独立挂 body，离开烧制模式时主动关掉
+                const rp = document.getElementById('reliefPanel');
+                if (rp && rp.style.display !== 'none') this.hideReliefPanel();
             }
             if (firingPresets) firingPresets.classList.add('hidden');
             if (firingControls) firingControls.classList.add('hidden');
@@ -1846,6 +1997,18 @@ class UIManager {
         const self = this;
         // 鼠标移动：半透明真实纹样预览跟随陶器表面（确认前可一直移动）
         canvas.addEventListener('mousemove', function (e) {
+            // 浮雕/阴刻笔刷：鼠标在陶器上按住移动即刷出凸/凹
+            if (self.reliefBrushMode && self.reliefManager) {
+                if (self.isMouseDownForRelief) {
+                    const hit = self._raycastClay(e);
+                    if (hit) {
+                        const local = hit.point.clone();
+                        self.engine.clayMesh.worldToLocal(local);
+                        self.reliefManager.applyBrush(local);
+                    }
+                }
+                return;
+            }
             // 弹窗实时预览：打开弹窗后，鼠标在陶器上移动即可随时移动预览位置
             if (self.patternDialogActive) {
                 if (!self.dialogPreview) return;
@@ -1880,10 +2043,32 @@ class UIManager {
         });
         // 点击陶器：钉住预览（不再直接添加），提示用户确认或取消
         canvas.addEventListener('click', function (e) {
+            // 浮雕取点：给模板转印定位（U,V）
+            if (self.reliefPickMode) {
+                const hit = self._raycastClay(e);
+                if (hit && hit.uv) {
+                    self.reliefPickPoint = { u: hit.uv.x, v: hit.uv.y };
+                    self.reliefPickMode = false;
+                    const pb = document.getElementById('reliefPatternPickBtn');
+                    if (pb) { pb.textContent = '🎯 取点'; pb.classList.remove('active'); }
+                    console.log('浮雕取点 UV:', self.reliefPickPoint);
+                }
+                return;
+            }
             if (!self.stampMode) return;
             const hit = self._raycastClay(e);
             if (!hit) return;
             self.stampPinned = true; // 已点击定位，等待确认
+        });
+        // 浮雕笔刷：按下/抬起控制是否涂抹
+        canvas.addEventListener('mousedown', function (e) {
+            if (self.reliefBrushMode && e.button === 0) self.isMouseDownForRelief = true;
+        });
+        window.addEventListener('mouseup', function () {
+            if (self.isMouseDownForRelief) {
+                self.isMouseDownForRelief = false;
+                if (self.reliefManager) self.reliefManager.commitStroke();
+            }
         });
     }
 
@@ -2182,7 +2367,9 @@ class UIManager {
         }
         
         const targetTemp = parseInt(document.getElementById('targetTemp').value);
-        const glazeColor = document.getElementById('glazeColor').value;
+        // 整体釉色用烧制面板里的专门选择器（找不到时回退旧画笔色，兼容旧页面）
+        const overallEl = document.getElementById('overallGlazeColor');
+        const glazeColor = overallEl ? overallEl.value : document.getElementById('glazeColor').value;
         
         console.log('开始烧制！目标温度:', targetTemp, '°C');
         

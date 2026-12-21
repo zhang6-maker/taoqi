@@ -407,6 +407,9 @@
                     <button class="action-btn secondary-btn" id="showAddDecorationPanelBtn">
                         ✨ 添加装饰
                     </button>
+                    <button class="action-btn secondary-btn" id="showReliefPanelBtn">
+                        🔨 浮雕 / 阴刻
+                    </button>
                     
                     <!-- 变换控件：平移 / 旋转 / 缩放（用于已添加的泥料 / 把手 / 装饰） -->
                     <div class="transform-controls" id="transformControls" style="margin-top:10px; padding:10px; border:1px dashed #e0e0e0; border-radius:6px; background: #ffffff;">
@@ -549,6 +552,49 @@
                     </div>
                 </div>
 
+                <!-- 浮雕 / 阴刻面板（构造时移到 body，避免 control-panel 的 backdrop-filter 包含块） -->
+                <div id="reliefPanel" style="display: none; position: fixed; top: 2vh; right: 24px; background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,0.2); z-index: 1000; width: 320px; max-width: 90vw; max-height: 96vh; overflow-y: auto;">
+                    <h3>🔨 浮雕 / 阴刻</h3>
+                    <div style="font-size:12px;color:#666;margin-bottom:10px;line-height:1.5;">在陶器本体上压出凸起（浮雕）或凹进（阴刻），深度可调。</div>
+                    <div style="margin:8px 0;">
+                        <label style="font-size:13px;font-weight:bold;">效果：</label>
+                        <select id="reliefMode" class="select-control" style="width:100%;padding:6px;margin-top:4px;">
+                            <option value="emboss">⬆️ 浮雕（凸起）</option>
+                            <option value="engrave">⬇️ 阴刻（凹进去）</option>
+                        </select>
+                    </div>
+                    <div style="margin:8px 0;">
+                        <label style="font-size:13px;font-weight:bold;">纹样来源：</label>
+                        <select id="reliefSource" class="select-control" style="width:100%;padding:6px;margin-top:4px;">
+                            <option value="pattern">花纹模板转印</option>
+                            <option value="brush">手动笔刷刷出</option>
+                        </select>
+                    </div>
+                    <div id="reliefPatternBlock" style="margin:8px 0;">
+                        <label style="font-size:12px;">纹样（点选）：</label>
+                        <div id="reliefPatternGallery" style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:5px;"></div>
+                        <input type="hidden" id="reliefPatternType" value="plum">
+                        <div style="font-size:11px;color:#666;margin-top:5px;">点"应用"前先在陶器上取点（可选，默认正中间）</div>
+                    </div>
+                    <div class="slider-group" style="margin:8px 0;">
+                        <div class="slider-label"><span style="font-size:12px;">深度</span><span class="slider-value" id="reliefStrengthValue">0.4</span></div>
+                        <input type="range" id="reliefStrength" min="0.05" max="1" step="0.05" value="0.4">
+                    </div>
+                    <div id="reliefBrushBlock" class="slider-group" style="display:none;margin:8px 0;">
+                        <div class="slider-label"><span style="font-size:12px;">笔刷范围</span><span class="slider-value" id="reliefRadiusValue">0.25</span></div>
+                        <input type="range" id="reliefRadius" min="0.05" max="1" step="0.05" value="0.25">
+                    </div>
+                    <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+                        <button id="reliefPatternPickBtn" class="action-btn secondary-btn" style="flex:1;">🎯 取点</button>
+                        <button id="reliefApplyBtn" class="action-btn primary-btn" style="flex:1;">✅ 应用</button>
+                    </div>
+                    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+                        <button id="reliefBrushModeBtn" class="action-btn secondary-btn" style="flex:1;">🖌️ 开启笔刷</button>
+                        <button id="reliefUndoBtn" class="action-btn secondary-btn" style="flex:1;">↩️ 撤销</button>
+                    </div>
+                    <button id="reliefCancelBtn" class="action-btn secondary-btn" style="width:100%;margin-top:8px;">关闭</button>
+                </div>
+
                 <!-- 添加装饰面板 -->
                 <div id="addDecorationPanel" style="display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,0.2); z-index: 1000; min-width: 300px;">
                     <h3>添加装饰</h3>
@@ -673,7 +719,7 @@
                     </div>
                     
                     <div style="margin-bottom: 15px;">
-                        <label style="display: block; margin-bottom: 8px; font-size: 13px;">釉色预设：</label>
+                        <label style="display: block; margin-bottom: 8px; font-size: 13px;">🖌️ 画笔釉色（涂抹时用）：</label>
                         <select id="glazeColor" class="select-control">
                             <option value="transparent">💎 透明釉</option>
                             <option value="#ffffff">白色釉</option>
@@ -697,9 +743,9 @@
                         <div class="slider-group">
                             <div class="slider-label">
                                 <span style="font-size: 13px;">画笔大小</span>
-                                <span class="slider-value" id="brushSizeValue">0.15</span>
+                                <span class="slider-value" id="brushSizeValue">0.10</span>
                             </div>
-                            <input type="range" id="brushSize" class="slider" min="0.05" max="0.5" step="0.01" value="0.15">
+                            <input type="range" id="brushSize" class="slider" min="0.02" max="0.3" step="0.01" value="0.1">
                         </div>
                         
                         <div class="slider-group">
@@ -815,6 +861,24 @@
                         <button class="preset-btn" data-preset="high" style="padding: 10px; border: 2px solid #ddd; border-radius: 8px; background: #f8f9fa; cursor: pointer; transition: all 0.3s;">
                             高温<br><small style="color: #666;">1350°C</small>
                         </button>
+                    </div>
+                    <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid #ddd;">
+                        <label style="display: block; margin-bottom: 8px; font-size: 13px; font-weight: bold;">🏺 整体釉色（烧制时给整件上色）：</label>
+                        <select id="overallGlazeColor" class="select-control">
+                            <option value="transparent">💎 透明釉（保留原色）</option>
+                            <option value="#ffffff">白色釉</option>
+                            <option value="#7ec384">青瓷釉</option>
+                            <option value="#8B4513">天目釉</option>
+                            <option value="#CD853F">钧瓷釉</option>
+                            <option value="#FF6347">窑变釉</option>
+                            <option value="#4169E1">蓝色釉</option>
+                            <option value="#FFD700">金色釉</option>
+                            <option value="#FF1493">粉色釉</option>
+                            <option value="#00CED1">青色釉</option>
+                            <option value="#FF4500">橙色釉</option>
+                            <option value="#9370DB">紫色釉</option>
+                            <option value="#2E8B57">绿色釉</option>
+                        </select>
                     </div>
                 </div>
 
@@ -954,7 +1018,7 @@
         // 加载状态管理
         const loadingState = {
             scriptsLoaded: 0,
-            totalScripts: 21,
+            totalScripts: 22,
             updateProgress: function() {
                 this.scriptsLoaded++;
                 const progress = this.totalScripts > 0 ? (this.scriptsLoaded / this.totalScripts) * 100 : 0;
@@ -1025,6 +1089,7 @@
             loadScript('js/modules/GlazeManager.js');
             loadScript('js/modules/ObjectManager.js');
             loadScript('js/modules/PatternManager.js');
+            loadScript('js/modules/ReliefManager.js');
             
             // 加载核心引擎和UI
             loadScript('js/core/SculptEngine.js', function() {
