@@ -884,8 +884,8 @@ class UIManager {
         const key = this._val('reliefPatternType', 'plum');
         // 默认落点用正面（球 u=0.5 是背面经度，看不到效果；u=0.25 朝相机）
         const pt = this.reliefPickPoint || { u: 0.25, v: 0.45 };
-        const w = 0.2, h = 0.2; // 纹样占 UV 的比例（深度/范围由滑块控制）
-        const affected = this.reliefManager.applyPattern(key, pt.u, pt.v, w, h);
+        const size = 0.3; // 花纹覆盖的世界半径（切平面采样，非 UV 窗口）
+        const affected = this.reliefManager.applyPattern(key, pt.u, pt.v, size);
         console.log('浮雕/阴刻应用:', mode, key, '影响顶点:', affected);
         this.reliefPickPoint = null;
     }

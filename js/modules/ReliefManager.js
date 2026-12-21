@@ -86,8 +86,10 @@
     };
 
     // ---- 模板转印：把花纹模板压成浮雕/阴刻 ----
-    // key: 纹样 key；u,v: 落点 UV；w,h: 占 UV 的宽高
-    ReliefManager.prototype.applyPattern = function (key, u, v, w, h) {
+    // 关键：不能用 UV 窗口采样——球面 UV 严重不均匀，UV 窗口会覆盖半個球、把顶点撑成台阶。
+    // 改成在落点的切平面上按空间距离采样：花纹等距铺在陶器表面，形状清晰、范围可控。
+    // key: 纹样 key；u,v: 落点 UV；size: 花纹覆盖的世界尺寸(半径)
+    ReliefManager.prototype.applyPattern = function (key, u, v, size) {
         if (!this.mode) return false;
         var mesh = this.engine.clayMesh;
         var geo = this.engine.clayGeometry;
@@ -96,35 +98,55 @@
         var pm = this.patternManager;
         if (!uvAttr || !pm || !pm.createPatternCanvas) return false;
 
-        // 生成透明底纹样，用 alpha 当强度图
-        var cv = document.createElement('canvas');
-        cv.width = SAMPLE_SIZE; cv.height = SAMPLE_SIZE;
-        var ctx = cv.getContext('2d');
-        // 透明底画单个纹样（createPatternCanvas 就是透明底）——用真实实例调用，this 正确
+        // 透明底纹样 alpha 图（花纹覆盖处 alpha 高）
         var patCv = pm.createPatternCanvas(key, '#000000', SAMPLE_SIZE);
-        // 把纹样缩放铺到 (u,v,w,h) 对应的采样画布区域
-        var cx = u * SAMPLE_SIZE;
-        var cy = (1 - v) * SAMPLE_SIZE;
-        var pw = clamp(w, 0.02, 1, 0.2) * SAMPLE_SIZE;
-        var ph = clamp(h, 0.02, 1, 0.2) * SAMPLE_SIZE;
-        ctx.clearRect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
-        ctx.drawImage(patCv, cx - pw / 2, cy - ph / 2, pw, ph);
-        var img = ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data;
+        var img = patCv.getContext('2d').getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data;
+
+        var verts = this.engine.vertices;
+        // 找落点 UV 最近顶点 → 基准点 P0
+        var base = -1, bestD = Infinity;
+        for (var i = 0; i < uvAttr.count && i < verts.length; i++) {
+            var du = uvAttr.getX(i) - u, dv = uvAttr.getY(i) - v;
+            var d = du * du + dv * dv;
+            if (d < bestD) { bestD = d; base = i; }
+        }
+        if (base < 0) return false;
+        var P0 = verts[base].clone();
+        var N0 = this._vertexNormal(base).normalize();
+
+        // 在 P0 建切平面坐标系：T1/T2 垂直 N0
+        var up = Math.abs(N0.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+        var T1 = new THREE.Vector3().crossVectors(up, N0).normalize();
+        var T2 = new THREE.Vector3().crossVectors(N0, T1).normalize();
 
         this._saveSnapshot();
         var sign = this.mode === 'emboss' ? 1 : -1;
         var strength = this.strength * (this.mode === 'emboss' ? 0.5 : 0.4);
-        var verts = this.engine.vertices;
+        // 花纹覆盖的世界半径：size 若为 UV 比例(0~1)则乘 2π 换算，否则当世界尺寸
+        var worldR = size <= 1 ? size * 1.4 : size;
         var affected = 0;
+        var rel = new THREE.Vector3();
+        var p0Len = P0.length() || 1;
         for (var i = 0; i < verts.length; i++) {
-            var uu = uvAttr.getX(i), vv = uvAttr.getY(i);
-            var px = Math.max(0, Math.min(SAMPLE_SIZE - 1, Math.floor(uu * SAMPLE_SIZE)));
-            var py = Math.max(0, Math.min(SAMPLE_SIZE - 1, Math.floor((1 - vv) * SAMPLE_SIZE)));
-            var alpha = img[(py * SAMPLE_SIZE + px) * 4 + 3] / 255; // 0~1
-            if (alpha < 0.06) continue;
+            var V = verts[i];
+            // 球面角距离：cos = P0·V/(|P0||V|)，距离 ≈ acos(cos)*半径；避免用切平面 h 导致只命中 1 点
+            var vLen = V.length() || 1;
+            var cosA = P0.dot(V) / (p0Len * vLen);
+            cosA = Math.max(-1, Math.min(1, cosA));
+            var arcDist = Math.acos(cosA) * p0Len;
+            if (arcDist > worldR * 1.3) continue; // 超出花纹覆盖范围
+            rel.subVectors(V, P0);
+            var a = rel.dot(T1), b = rel.dot(T2);
+            // 切平面坐标 → 花纹画布像素（花纹中心在画布中心）
+            var px = Math.floor(SAMPLE_SIZE / 2 + (a / worldR) * (SAMPLE_SIZE / 2));
+            var py = Math.floor(SAMPLE_SIZE / 2 - (b / worldR) * (SAMPLE_SIZE / 2));
+            if (px < 0 || px >= SAMPLE_SIZE || py < 0 || py >= SAMPLE_SIZE) continue;
+            var alpha = img[(py * SAMPLE_SIZE + px) * 4 + 3] / 255;
+            if (alpha < 0.2) continue;
+            var shaped = Math.pow(alpha, 0.8);
+            // 沿各顶点自身法线位移（细微浮雕），边界用 alpha 平滑过渡
             var n = this._vertexNormal(i);
-            var disp = n.multiplyScalar(alpha * strength * sign);
-            verts[i].add(disp);
+            verts[i].addScaledVector(n, shaped * strength * 0.35 * sign);
             affected++;
         }
         if (affected > 0 && this.engine.updateGeometry) this.engine.updateGeometry();
