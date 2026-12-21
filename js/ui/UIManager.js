@@ -1001,15 +1001,26 @@ class UIManager {
     }
 
     // 按缓存落点显示压印预览（拖滑块时鼠标在面板上，用这个方法给出即时大小反馈）
+    // size 是 UV 比例，必须换算成世界尺寸才和压印后一致（getWorldSizeForUV）
     _showReliefPreviewAtPending(sz) {
         if (!this.engine.clayMesh) return;
         const preview = this._ensureReliefPreview();
         const u = (this.reliefPendingUV && this.reliefPendingUV.u != null) ? this.reliefPendingUV.u : 0.336;
         const v = (this.reliefPendingUV && this.reliefPendingUV.v != null) ? this.reliefPendingUV.v : 0.609;
         this._placePreviewAtUV(preview, u, v); // 按 UV 贴到陶器表面 + 朝向法线
-        const s = isFinite(sz) ? sz : this._reliefSize();
-        preview.scale.set(s, s, 1);
+        this._scaleReliefPreview(preview, sz, v);
         preview.visible = true;
+    }
+
+    // 把 UV 比例 size 换算成世界尺寸设给预览贴片（与压印后实际大小一致，所见即所得）
+    _scaleReliefPreview(preview, sz, v) {
+        const s = isFinite(sz) ? sz : this._reliefSize();
+        let w = s * 2, h = s * 2; // 粗略世界尺寸回退值
+        if (this.patternManager && this.patternManager.getWorldSizeForUV) {
+            const ws = this.patternManager.getWorldSizeForUV(s, v);
+            w = ws.width; h = ws.height;
+        }
+        preview.scale.set(w, h, 1);
     }
 
     // 当前花纹大小（UV 比例，预览与压印共用，保证所见即所得）
@@ -2172,8 +2183,9 @@ class UIManager {
                 n.transformDirection(self.engine.clayMesh.matrixWorld);
                 preview.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
                 const sz = self._reliefSize(); // 预览多大压出来多大（滑块实时控制）
-                preview.scale.set(sz, sz, 1);
-                self.reliefPendingUV = { u: hit.uv ? hit.uv.x : 0.5, v: hit.uv ? hit.uv.y : 0.5 };
+                const pv = hit.uv ? hit.uv.y : 0.5;
+                self._scaleReliefPreview(preview, sz, pv); // UV 比例→世界尺寸，与压印一致
+                self.reliefPendingUV = { u: hit.uv ? hit.uv.x : 0.5, v: pv };
                 return;
             }
             // 弹窗实时预览：打开弹窗后，鼠标在陶器上移动即可随时移动预览位置
