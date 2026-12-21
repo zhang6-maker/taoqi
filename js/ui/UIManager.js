@@ -23,6 +23,7 @@ class UIManager {
         this.reliefBrushCursor = null; // 浮雕笔刷可见光标（环形，跟随鼠标显示位置/范围）
         this.reliefStampActive = false; // 浮雕盖章模式：鼠标移动实时预览花纹，点击压印
         this.reliefPreview = null;      // 浮雕盖章半透明花纹预览贴片
+        this._reliefGhosts = [];        // 浮雕排列预览的其余半透明贴片（环绕/网格）
         this.reliefPendingUV = null;    // 当前预览落点 UV
         this.stampMode = false;      // 盖章模式：点陶器表面直接印花纹
         this.stampPreview = null;    // 盖章预览贴片
@@ -854,16 +855,21 @@ class UIManager {
             if (this.reliefStampActive) this._refreshReliefPreviewTexture();
         });
 
-        // 排列方式切换：显示对应参数（环绕数量/网格行列）
+        // 排列方式切换：显示对应参数 + 实时刷新排列预览
         const layoutSel = document.getElementById('reliefLayout');
-        if (layoutSel) layoutSel.addEventListener('change', () => this._updateReliefLayoutUI());
+        if (layoutSel) layoutSel.addEventListener('change', () => {
+            this._updateReliefLayoutUI();
+            this._refreshReliefLayoutPreview();
+        });
         this._updateReliefLayoutUI();
         const cnt = document.getElementById('reliefCount');
-        if (cnt) cnt.addEventListener('input', () => {
-            const l = document.getElementById('reliefCountValue'); if (l) l.textContent = cnt.value;
-        });
+        if (cnt) cnt.addEventListener('input', () => this._refreshReliefLayoutPreview());
         const spacing = document.getElementById('reliefSpacing');
-        if (spacing) spacing.addEventListener('input', () => this._updateReliefSpacingLabel());
+        if (spacing) spacing.addEventListener('input', () => this._refreshReliefLayoutPreview());
+        ['reliefCols', 'reliefRows'].forEach(function (id) {
+            const el = document.getElementById(id);
+            if (el) el.addEventListener('change', () => this._refreshReliefLayoutPreview());
+        }, this);
 
         // 纹样来源切换：模板转印显示纹样画廊，笔刷显示范围滑块
         const sourceSel = document.getElementById('reliefSource');
@@ -937,7 +943,7 @@ class UIManager {
         if (panel) panel.style.display = 'none';
         if (this.reliefBrushMode) this.toggleReliefBrush(); // 关面板时退出笔刷
         if (this.reliefStampActive) this.toggleReliefStamp(); // 关面板时退出压印
-        this._hideReliefPreview();
+        this._hideAllReliefPreviews();
         this.reliefPendingUV = null;
     }
 
@@ -978,6 +984,15 @@ class UIManager {
         const v = parseFloat(sp.value);
         if (layout === 'ring') label.textContent = '环绕 ' + Math.round(v * 100) + '% 圆周';
         else label.textContent = '间距 ' + v.toFixed(2);
+    }
+
+    // 排列参数变化：更新文字 + 压印模式下实时重排预览（所见即所得）
+    _refreshReliefLayoutPreview() {
+        const cnt = document.getElementById('reliefCountValue');
+        const cntEl = document.getElementById('reliefCount');
+        if (cnt && cntEl) cnt.textContent = cntEl.value;
+        this._updateReliefSpacingLabel();
+        if (this.reliefStampActive) this._showReliefPreviewAtPending(this._reliefSize());
     }
 
     // 浮雕纹样缩略图（复用花纹画廊的绘制接口，动态生成所有纹样）
@@ -1031,7 +1046,7 @@ class UIManager {
             this.reliefManager.setMode(mode);
             this._refreshReliefPreviewTexture();
         } else {
-            this._hideReliefPreview();
+            this._hideAllReliefPreviews();
             this.reliefPendingUV = null;
         }
     }
@@ -1071,16 +1086,57 @@ class UIManager {
         if (this.reliefPreview) this.reliefPreview.visible = false;
     }
 
-    // 按缓存落点显示压印预览（拖滑块时鼠标在面板上，用这个方法给出即时大小反馈）
-    // size 是 UV 比例，必须换算成世界尺寸才和压印后一致（getWorldSizeForUV）
+    // 按缓存落点显示压印预览，含排列（拖间距/数量/大小滑块时实时反馈）
+    // 用 getLayoutCenters 算出所有单元中心，主贴片放第一个、ghost 放其余，
+    // 和真实压印完全同一套排列 → 所见即所得。
     _showReliefPreviewAtPending(sz) {
         if (!this.engine.clayMesh) return;
-        const preview = this._ensureReliefPreview();
         const u = (this.reliefPendingUV && this.reliefPendingUV.u != null) ? this.reliefPendingUV.u : 0.336;
         const v = (this.reliefPendingUV && this.reliefPendingUV.v != null) ? this.reliefPendingUV.v : 0.609;
-        this._placePreviewAtUV(preview, u, v); // 按 UV 贴到陶器表面 + 朝向法线
-        this._scaleReliefPreview(preview, sz, v);
+        const layout = this._val('reliefLayout', 'single');
+        const sp = parseFloat(this._val('reliefSpacing', 1)) || 1;
+        let centers = [{ u: u, v: v }];
+        if (layout !== 'single' && this.patternManager && this.patternManager.getLayoutCenters) {
+            const got = this.patternManager.getLayoutCenters({
+                type: layout,
+                count: Math.max(2, Math.min(16, parseInt(this._val('reliefCount', 8), 10) || 8)),
+                span: layout === 'ring' ? sp : 1,
+                cols: Math.max(1, Math.min(16, parseInt(this._val('reliefCols', 3), 10) || 3)),
+                rows: Math.max(1, Math.min(16, parseInt(this._val('reliefRows', 3), 10) || 3)),
+                spacingU: sp, spacingV: sp
+            }, u, v);
+            if (got && got.length) centers = got;
+        }
+        const preview = this._ensureReliefPreview();
+        // 主贴片放第一个中心
+        this._placePreviewAtUV(preview, centers[0].u, centers[0].v);
+        this._scaleReliefPreview(preview, sz, centers[0].v);
         preview.visible = true;
+        // 其余单元用 ghost 贴片（复用主贴片的 geometry/material）
+        const needed = Math.max(0, centers.length - 1);
+        while (this._reliefGhosts.length < needed) {
+            const m = new THREE.Mesh(preview.geometry, preview.material);
+            m.renderOrder = 999;
+            this.engine.scene.add(m);
+            this._reliefGhosts.push(m);
+        }
+        while (this._reliefGhosts.length > needed) {
+            const m = this._reliefGhosts.pop();
+            this.engine.scene.remove(m);
+        }
+        for (let i = 0; i < needed; i++) {
+            const g = this._reliefGhosts[i];
+            const c = centers[i + 1];
+            this._placePreviewAtUV(g, c.u, c.v);
+            this._scaleReliefPreview(g, sz, c.v);
+            g.visible = true;
+        }
+    }
+
+    // 隐藏所有浮雕预览（主 + ghost）
+    _hideAllReliefPreviews() {
+        this._hideReliefPreview();
+        this._reliefGhosts.forEach(function (g) { g.visible = false; });
     }
 
     // 把 UV 比例 size 换算成世界尺寸设给预览贴片（与压印后实际大小一致，所见即所得）
@@ -2260,17 +2316,10 @@ class UIManager {
             // 浮雕压印模式：半透明花纹预览跟随鼠标，点击即压（和盖章同款交互）
             if (self.reliefStampActive) {
                 const hit = self._raycastClay(e);
-                if (!hit) { self._hideReliefPreview(); self.reliefPendingUV = null; return; }
-                const preview = self._ensureReliefPreview();
-                preview.visible = true;
-                preview.position.copy(hit.point);
-                const n = hit.face && hit.face.normal ? hit.face.normal.clone() : new THREE.Vector3(0, 0, 1);
-                n.transformDirection(self.engine.clayMesh.matrixWorld);
-                preview.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
-                const sz = self._reliefSize(); // 预览多大压出来多大（滑块实时控制）
-                const pv = hit.uv ? hit.uv.y : 0.5;
-                self._scaleReliefPreview(preview, sz, pv); // UV 比例→世界尺寸，与压印一致
-                self.reliefPendingUV = { u: hit.uv ? hit.uv.x : 0.5, v: pv };
+                if (!hit) { self._hideAllReliefPreviews(); self.reliefPendingUV = null; return; }
+                // 统一走排列预览：鼠标落点作为排列起点，显示所有环绕/网格单元
+                self.reliefPendingUV = { u: hit.uv ? hit.uv.x : 0.5, v: hit.uv ? hit.uv.y : 0.5 };
+                self._showReliefPreviewAtPending(self._reliefSize());
                 return;
             }
             // 弹窗实时预览：打开弹窗后，鼠标在陶器上移动即可随时移动预览位置
