@@ -862,6 +862,8 @@ class UIManager {
         if (cnt) cnt.addEventListener('input', () => {
             const l = document.getElementById('reliefCountValue'); if (l) l.textContent = cnt.value;
         });
+        const spacing = document.getElementById('reliefSpacing');
+        if (spacing) spacing.addEventListener('input', () => this._updateReliefSpacingLabel());
 
         // 纹样来源切换：模板转印显示纹样画廊，笔刷显示范围滑块
         const sourceSel = document.getElementById('reliefSource');
@@ -964,6 +966,18 @@ class UIManager {
         if (params) params.style.display = (layout === 'single') ? 'none' : 'block';
         if (ring) ring.style.display = (layout === 'ring') ? 'block' : 'none';
         if (grid) grid.style.display = (layout === 'grid') ? 'block' : 'none';
+        this._updateReliefSpacingLabel();
+    }
+
+    // 间距滑块文案：环绕显示占圆周百分比，网格显示间距数值
+    _updateReliefSpacingLabel() {
+        const sp = document.getElementById('reliefSpacing');
+        const label = document.getElementById('reliefSpacingValue');
+        if (!sp || !label) return;
+        const layout = this._val('reliefLayout', 'single');
+        const v = parseFloat(sp.value);
+        if (layout === 'ring') label.textContent = '环绕 ' + Math.round(v * 100) + '% 圆周';
+        else label.textContent = '间距 ' + v.toFixed(2);
     }
 
     // 浮雕纹样缩略图（复用花纹画廊的绘制接口，动态生成所有纹样）
@@ -1099,12 +1113,16 @@ class UIManager {
         const size = this._reliefSize();
         const finish = this._val('reliefFinish', 'none');
         const preset = (finish !== 'none' && THREE.MaterialPresets) ? THREE.MaterialPresets.get(finish) : null;
-        // 排列方式
+        // 排列方式 + 间距（环绕=占圆周跨度，网格=单元间距）
         const layout = this._val('reliefLayout', 'single');
+        const spacing = parseFloat(this._val('reliefSpacing', 1)) || 1;
         const layoutOpts = {
             count: parseInt(this._val('reliefCount', 8), 10),
             cols: parseInt(this._val('reliefCols', 3), 10),
-            rows: parseInt(this._val('reliefRows', 3), 10)
+            rows: parseInt(this._val('reliefRows', 3), 10),
+            span: (layout === 'ring') ? spacing : 1,
+            spacingU: spacing,
+            spacingV: spacing
         };
         // applyPattern：bump 管凹凸 + 描金层(alphaMap 白花纹)只让花纹处显示纯金属色 + 排列
         const n = this.reliefManager.applyPattern(key, pt.u, pt.v, size, finish, preset, layout, layoutOpts);

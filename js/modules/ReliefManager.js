@@ -98,6 +98,8 @@
             this._bumpCtx.fillRect(0, 0, BUMP_SIZE, BUMP_SIZE);
             this._bumpTexture = new THREE.CanvasTexture(this._bumpCanvas);
             if (THREE.LinearEncoding !== undefined) this._bumpTexture.encoding = THREE.LinearEncoding;
+            // 环绕跨 u=0/1 接缝必须水平重复包裹，否则接缝处花纹被裁断
+            if (THREE.RepeatWrapping !== undefined) this._bumpTexture.wrapS = THREE.RepeatWrapping;
         }
         if (mesh.material.bumpMap !== this._bumpTexture) {
             mesh.material.bumpMap = this._bumpTexture;
@@ -122,6 +124,7 @@
             ctx.fillRect(0, 0, BUMP_SIZE, BUMP_SIZE);
             var texture = new THREE.CanvasTexture(canvas);
             if (THREE.LinearEncoding !== undefined) texture.encoding = THREE.LinearEncoding;
+            if (THREE.RepeatWrapping !== undefined) texture.wrapS = THREE.RepeatWrapping; // 接缝绕回
             var mat = new THREE.MeshPhysicalMaterial({
                 color: 0xffffff,
                 transparent: true,
@@ -244,25 +247,47 @@
         var stencil = makeStencil((this.mode === 'emboss') ? '#ffffff' : '#000000'); // 凹凸：浮雕白/阴刻黑
         var metalStencil = wantMetal ? makeStencil('#ffffff') : null;               // 描金：花纹处白
 
-        // 排列中心（single/ring/grid）
+        // 排列中心（single/ring/grid）—— span/spacing 来自 UI，用户可控
+        var lo = layoutOpts || {};
         var centers = [{ u: u, v: v }];
         if (layout && layout !== 'single' && pm.getLayoutCenters) {
-            centers = pm.getLayoutCenters({ type: layout, count: (layoutOpts && layoutOpts.count) || 8,
-                span: 1, cols: (layoutOpts && layoutOpts.cols) || 3, rows: (layoutOpts && layoutOpts.rows) || 3,
-                spacingU: 0.18, spacingV: 0.18 }, u, v);
+            centers = pm.getLayoutCenters({
+                type: layout,
+                count: clamp(lo.count, 1, 36, 8),
+                span: clamp(lo.span, 0.05, 1, 1),
+                cols: clamp(lo.cols, 1, 16, 3),
+                rows: clamp(lo.rows, 1, 16, 3),
+                spacingU: clamp(lo.spacingU, 0.02, 1, 0.18),
+                spacingV: clamp(lo.spacingV, 0.02, 1, 0.18)
+            }, u, v);
             if (!centers || !centers.length) centers = [{ u: u, v: v }];
         }
 
         this._saveSnapshot();
         var gildLayer = wantMetal ? this._ensureGildLayer(finishKey, preset) : null;
-        var pw = clamp(size, 0.08, 0.6, 0.28) * BUMP_SIZE;
+        var baseW = clamp(size, 0.08, 0.6, 0.28) * BUMP_SIZE;
         var bumpCtx = this._bumpCtx;
         var total = 0;
+        // 在每个中心画一个单元：做逆畸变补偿（球面 UV 横向拉伸）+ 跨接缝补画。
+        // 和花纹系统 _drawUnit 完全同一套逻辑，这样环绕/网格的花纹不会拉扁、接缝不断。
+        function drawUnit(cx, cy, drawW, drawH) {
+            bumpCtx.drawImage(stencil, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+            if (gildLayer) gildLayer.ctx.drawImage(metalStencil, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+        }
         centers.forEach(function (c) {
+            var dist = pm._distortionAt ? pm._distortionAt(c.v) : { lateral: 1, longi: 1 };
+            // 逆畸变：画的时候按拉伸比反向放大，贴到碗上被压回正常 → 花纹不变形
+            var drawW = baseW / (dist.lateral || 1);
+            var drawH = baseW / (dist.longi || 1);
             var cx = c.u * BUMP_SIZE;
             var cy = (1 - c.v) * BUMP_SIZE;
-            bumpCtx.drawImage(stencil, cx - pw / 2, cy - pw / 2, pw, pw);
-            if (gildLayer) gildLayer.ctx.drawImage(metalStencil, cx - pw / 2, cy - pw / 2, pw, pw);
+            // 跨接缝补画：单元碰到左右边界就在另一侧再画一份，配合 wrapS 无缝衔接
+            var halfW = drawW / 2;
+            drawUnit(cx, cy, drawW, drawH);
+            if (c.slotU != null) {
+                if (cx - halfW < 0) drawUnit(cx + BUMP_SIZE, cy, drawW, drawH);
+                if (cx + halfW > BUMP_SIZE) drawUnit(cx - BUMP_SIZE, cy, drawW, drawH);
+            }
             total++;
         });
 
