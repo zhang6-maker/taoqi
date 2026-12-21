@@ -14,13 +14,15 @@
 (function (global) {
     'use strict';
 
+    // envIntensity: 环境反射强度。金银要强反射出金属光泽；铜铁是深色金属，
+    // 强反射会把本身颜色冲淡成米白/看不清，所以调低、保留固有色。
     var PRESETS = {
-        'default': { label: '原色', color: '#2b5f8a', metalness: 0.0, roughness: 0.35 },
-        'gold':    { label: '鎏金', color: '#FFD700', metalness: 0.85, roughness: 0.2 },
-        'silver':  { label: '银',   color: '#E8E8E8', metalness: 0.9,  roughness: 0.15 },
-        'copper':  { label: '紫铜', color: '#B87333', metalness: 0.8,  roughness: 0.28 },
-        'iron':    { label: '铁',   color: '#6E6E73', metalness: 0.75, roughness: 0.4 },
-        'bronze':  { label: '青铜', color: '#8C7853', metalness: 0.7,  roughness: 0.42 }
+        'default': { label: '原色', color: '#2b5f8a', metalness: 0.0, roughness: 0.35, envIntensity: 0.8 },
+        'gold':    { label: '鎏金', color: '#FFD700', metalness: 0.85, roughness: 0.2, envIntensity: 1.4 },
+        'silver':  { label: '银',   color: '#E8E8E8', metalness: 0.9,  roughness: 0.15, envIntensity: 1.4 },
+        'copper':  { label: '紫铜', color: '#C05A20', metalness: 0.55, roughness: 0.35, envIntensity: 0.5 },
+        'iron':    { label: '铁',   color: '#8792A4', metalness: 0.5,  roughness: 0.5,  envIntensity: 0.5 },
+        'bronze':  { label: '青铜', color: '#7A6A3A', metalness: 0.55, roughness: 0.45, envIntensity: 0.5 }
     };
 
     var MaterialPresets = {

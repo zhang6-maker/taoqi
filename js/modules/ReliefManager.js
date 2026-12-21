@@ -148,8 +148,12 @@
         }
         if (preset) {
             layer.mesh.material.color.set(preset.color);
-            layer.mesh.material.metalness = Math.min(0.7, preset.metalness * 0.6);
-            layer.mesh.material.roughness = Math.max(0.2, preset.roughness);
+            layer.mesh.material.metalness = preset.metalness;
+            layer.mesh.material.roughness = preset.roughness;
+            // 铜/铁等深色金属降低环境反射强度，避免固有色被高光冲淡成看不清
+            if (layer.mesh.material.envMap) {
+                layer.mesh.material.envMapIntensity = preset.envIntensity || 1.0;
+            }
         }
         layer.mesh.material.alphaMap = layer.texture;
         layer.mesh.material.needsUpdate = true;
@@ -196,10 +200,20 @@
             if (this._bumpTexture) this._bumpTexture.needsUpdate = true;
         }
         var self = this;
+        // 恢复快照里已有的层
         Object.keys(snap.gild || {}).forEach(function (k) {
             var layer = self._gildLayers[k];
             if (layer) {
                 layer.ctx.putImageData(snap.gild[k], 0, 0);
+                layer.texture.needsUpdate = true;
+            }
+        });
+        // 快照之后才创建的层（如先金后银、撤销银）：清空成黑底，否则撤销清不掉。
+        Object.keys(this._gildLayers).forEach(function (k) {
+            if (!(snap.gild && snap.gild[k])) {
+                var layer = self._gildLayers[k];
+                layer.ctx.fillStyle = '#000000';
+                layer.ctx.fillRect(0, 0, BUMP_SIZE, BUMP_SIZE);
                 layer.texture.needsUpdate = true;
             }
         });
@@ -263,8 +277,9 @@
             if (!centers || !centers.length) centers = [{ u: u, v: v }];
         }
 
-        this._saveSnapshot();
+        // 必须先建层再快照：否则首次压印某材质时快照里没有该层，撤销清不掉它的花纹。
         var gildLayer = wantMetal ? this._ensureGildLayer(finishKey, preset) : null;
+        this._saveSnapshot();
         var baseW = clamp(size, 0.08, 0.6, 0.28) * BUMP_SIZE;
         var bumpCtx = this._bumpCtx;
         var total = 0;
