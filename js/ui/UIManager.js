@@ -835,6 +835,17 @@ class UIManager {
             if (this.reliefStampActive) this._refreshReliefPreviewTexture();
         });
 
+        // 花纹大小滑块：改值时预览贴片实时缩放（所见即所得）
+        const sizeSlider = document.getElementById('reliefSize');
+        if (sizeSlider) sizeSlider.addEventListener('input', () => {
+            const l = document.getElementById('reliefSizeValue');
+            if (l) l.textContent = sizeSlider.value;
+            if (this.reliefPreview && this.reliefPreview.visible) {
+                const sz = parseFloat(sizeSlider.value);
+                this.reliefPreview.scale.set(sz, sz, 1);
+            }
+        });
+
         // 强度 / 范围联动到 manager
         const strength = document.getElementById('reliefStrength');
         if (strength) strength.addEventListener('input', () => {
@@ -890,8 +901,10 @@ class UIManager {
         const brushBlock = document.getElementById('reliefBrushBlock');
         const stampBtn = document.getElementById('reliefStampBtn');
         const brushBtn = document.getElementById('reliefBrushModeBtn');
+        const sizeBlock = document.getElementById('reliefSizeBlock');
         if (patternBlock) patternBlock.style.display = (src === 'pattern') ? 'block' : 'none';
         if (brushBlock) brushBlock.style.display = (src === 'brush') ? 'block' : 'none';
+        if (sizeBlock) sizeBlock.style.display = (src === 'pattern') ? 'block' : 'none';
         if (stampBtn) stampBtn.style.display = (src === 'pattern') ? '' : 'none';
         if (brushBtn) brushBtn.style.display = (src === 'brush') ? '' : 'none';
     }
@@ -985,6 +998,13 @@ class UIManager {
         if (this.reliefPreview) this.reliefPreview.visible = false;
     }
 
+    // 当前花纹大小（UV 比例，预览与压印共用，保证所见即所得）
+    _reliefSize() {
+        const el = document.getElementById('reliefSize');
+        const v = el ? parseFloat(el.value) : 0.3;
+        return isFinite(v) ? v : 0.3;
+    }
+
     // 点击陶器：在预览落点压印（盖章式，直接生效，无需再点确认）
     applyReliefPattern() {
         if (!this.reliefManager || !this.engine.clayMesh) return;
@@ -994,7 +1014,7 @@ class UIManager {
         if (strengthEl) this.reliefManager.setStrength(parseFloat(strengthEl.value) || 0.6);
         const key = this._val('reliefPatternType', 'plum');
         const pt = this.reliefPendingUV || { u: 0.336, v: 0.609 };
-        const size = 0.3;
+        const size = this._reliefSize();
         const ok = this.reliefManager.applyPattern(key, pt.u, pt.v, size);
         console.log('浮雕/阴刻压印:', mode, key, 'UV', pt.u.toFixed(3), pt.v.toFixed(3), '成功:', ok);
     }
@@ -2137,7 +2157,7 @@ class UIManager {
                 const n = hit.face && hit.face.normal ? hit.face.normal.clone() : new THREE.Vector3(0, 0, 1);
                 n.transformDirection(self.engine.clayMesh.matrixWorld);
                 preview.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
-                const sz = 0.3; // 与 applyPattern 的 size 一致，预览多大压出来多大
+                const sz = self._reliefSize(); // 预览多大压出来多大（滑块实时控制）
                 preview.scale.set(sz, sz, 1);
                 self.reliefPendingUV = { u: hit.uv ? hit.uv.x : 0.5, v: hit.uv ? hit.uv.y : 0.5 };
                 return;
