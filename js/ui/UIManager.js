@@ -884,9 +884,10 @@ class UIManager {
         const key = this._val('reliefPatternType', 'plum');
         // 默认落点用正面（球 u=0.5 是背面经度，看不到效果；u=0.25 朝相机）
         const pt = this.reliefPickPoint || { u: 0.25, v: 0.45 };
-        const size = 0.3; // 花纹覆盖的世界半径（切平面采样，非 UV 窗口）
-        const affected = this.reliefManager.applyPattern(key, pt.u, pt.v, size);
-        console.log('浮雕/阴刻应用:', mode, key, '影响顶点:', affected);
+        // 花纹占 bump 画布的 UV 比例（凹凸贴图是像素级采样，不再受顶点密度限制）
+        const size = 0.3;
+        const ok = this.reliefManager.applyPattern(key, pt.u, pt.v, size);
+        console.log('浮雕/阴刻应用(凹凸贴图):', mode, key, '成功:', ok);
         this.reliefPickPoint = null;
     }
 
