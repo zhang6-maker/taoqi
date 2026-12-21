@@ -840,9 +840,11 @@ class UIManager {
         if (sizeSlider) sizeSlider.addEventListener('input', () => {
             const l = document.getElementById('reliefSizeValue');
             if (l) l.textContent = sizeSlider.value;
-            if (this.reliefPreview && this.reliefPreview.visible) {
-                const sz = parseFloat(sizeSlider.value);
-                this.reliefPreview.scale.set(sz, sz, 1);
+            const sz = parseFloat(sizeSlider.value) || 0.3;
+            // 压印模式下拖滑块要有即时反馈：即使预览当前隐藏（鼠标在面板上），
+            // 也用缓存落点把它显示出来，让用户看到花纹随滑块变大变小。
+            if (this.reliefStampActive) {
+                this._showReliefPreviewAtPending(sz);
             }
         });
 
@@ -996,6 +998,18 @@ class UIManager {
 
     _hideReliefPreview() {
         if (this.reliefPreview) this.reliefPreview.visible = false;
+    }
+
+    // 按缓存落点显示压印预览（拖滑块时鼠标在面板上，用这个方法给出即时大小反馈）
+    _showReliefPreviewAtPending(sz) {
+        if (!this.engine.clayMesh) return;
+        const preview = this._ensureReliefPreview();
+        const u = (this.reliefPendingUV && this.reliefPendingUV.u != null) ? this.reliefPendingUV.u : 0.336;
+        const v = (this.reliefPendingUV && this.reliefPendingUV.v != null) ? this.reliefPendingUV.v : 0.609;
+        this._placePreviewAtUV(preview, u, v); // 按 UV 贴到陶器表面 + 朝向法线
+        const s = isFinite(sz) ? sz : this._reliefSize();
+        preview.scale.set(s, s, 1);
+        preview.visible = true;
     }
 
     // 当前花纹大小（UV 比例，预览与压印共用，保证所见即所得）
