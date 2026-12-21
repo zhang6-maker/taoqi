@@ -881,9 +881,21 @@ class UIManager {
 
         const mode = this._val('reliefMode', 'emboss');
         this.reliefManager.setMode(mode);
+        // 应用时主动读滑块当前值（不依赖用户先拖动滑块，否则 strength 停在默认 0.4 太弱）
+        const strengthEl = document.getElementById('reliefStrength');
+        if (strengthEl) this.reliefManager.setStrength(parseFloat(strengthEl.value) || 0.6);
         const key = this._val('reliefPatternType', 'plum');
-        // 默认落点用正面（球 u=0.5 是背面经度，看不到效果；u=0.25 朝相机）
-        const pt = this.reliefPickPoint || { u: 0.25, v: 0.45 };
+        // 默认落点：raycast 屏幕中心取陶器表面 UV（相机可旋转，永远落在看得见的正面）
+        let pt = this.reliefPickPoint;
+        if (!pt) {
+            const canvas = document.getElementById('designCanvas');
+            if (canvas) {
+                const r = canvas.getBoundingClientRect();
+                const hit = this._raycastClay({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+                if (hit && hit.uv) pt = { u: hit.uv.x, v: hit.uv.y };
+            }
+            if (!pt) pt = { u: 0.336, v: 0.609 }; // 回退：初始相机正对面的 UV
+        }
         // 花纹占 bump 画布的 UV 比例（凹凸贴图是像素级采样，不再受顶点密度限制）
         const size = 0.3;
         const ok = this.reliefManager.applyPattern(key, pt.u, pt.v, size);

@@ -84,8 +84,9 @@
     };
 
     // strength → bumpScale（正值；凸凹由花纹颜色编码，不用负 scale）
+    // 映射加大：默认 strength=0.6 → 0.42，拉满 1.0 → 0.7，让浮雕在陶器高光材质上也明显可见
     ReliefManager.prototype._bumpScale = function () {
-        return 0.03 + this.strength * 0.18; // 0.03~0.21
+        return 0.1 + this.strength * 0.6; // 0.1~0.7
     };
 
     // 撤销快照：顶点 + bump 画布一起存
