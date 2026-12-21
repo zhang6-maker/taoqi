@@ -47,6 +47,10 @@
         this._metalCanvas = null;
         this._metalCtx = null;
         this._metalTexture = null;
+        // 描金叠加层：和陶器同形的第二层 mesh，只显示花纹处(靠 alphaMap)，用纯金属色。
+        // 为什么不直接改陶器材质：陶器 color=陶土棕会因 three.js「材质色×贴图」把金色乘成暗橙棕，
+        // 且陶土色比金色暗、数学上乘不出亮金。叠加层独立材质绕开这个相乘，本体完全不受影响。
+        this._gildMesh = null;
     }
 
     // 设置模式：'emboss' 浮雕 / 'engrave' 阴刻 / null 关闭
@@ -102,17 +106,55 @@
             this._metalTexture = new THREE.CanvasTexture(this._metalCanvas);
             if (THREE.LinearEncoding !== undefined) this._metalTexture.encoding = THREE.LinearEncoding;
         }
-        var mat = mesh.material;
-        if (mat.metalnessMap !== this._metalTexture) {
-            mat.metalnessMap = this._metalTexture;
-            mat.needsUpdate = true;
-        }
-        // 关键：项目无 envMap，metalness=1 会让花纹变纯黑（金属没漫反射、全靠环境反射）。
-        // 用适中 metalness 保留部分漫反射，花纹才有金/银/铁的颜色 + 金属光泽；
-        // metalnessMap 白色花纹处 = 该值，黑底处 = 0，所以仍只有花纹那一小块有金属质感。
-        mat.metalness = preset ? (preset.metalness * 0.5) : 0.45;
-        if (preset) mat.roughness = Math.max(0.28, preset.roughness);
+        // 注意：metal canvas 现在只作为描金叠加层的 alphaMap 使用，
+        // 不再挂到陶器本体的 metalnessMap——否则本体色会被局部金属度搞暗。
+        // 本体保持非金属，金属色完全由独立的叠加层 mesh 提供。
         return true;
+    };
+
+    // 描金叠加层：和陶器共享几何体、只显示花纹处(alphaMap=白花纹)、用纯金属色。
+    // 陶器本体的材质/顶点色完全不动 → 只有凸起/凹陷那一小块变成真正的金属色。
+    ReliefManager.prototype._ensureGildMesh = function (preset) {
+        var mesh = this.engine.clayMesh;
+        if (!mesh || !this._metalTexture) return false;
+        if (!this._gildMesh) {
+            var mat = new THREE.MeshPhysicalMaterial({
+                color: 0xffffff,
+                transparent: true,
+                alphaMap: this._metalTexture,   // 白花纹=不透明(显示)，黑底=透明
+                metalness: 0.5,
+                roughness: 0.25,
+                clearcoat: 0.5,
+                side: THREE.DoubleSide,
+                depthWrite: false,
+                polygonOffset: true,
+                polygonOffsetFactor: -2,
+                polygonOffsetUnits: -2
+            });
+            // 共享几何体：顶点位移/成型后两层轮廓始终一致
+            this._gildMesh = new THREE.Mesh(mesh.geometry, mat);
+            this._gildMesh.renderOrder = 2;
+            mesh.add(this._gildMesh); // 作为子对象，跟随陶器位置/旋转
+        }
+        // 换材质预设时更新颜色/金属度
+        if (preset) {
+            this._gildMesh.material.color.set(preset.color);
+            this._gildMesh.material.metalness = Math.min(0.6, preset.metalness * 0.55);
+            this._gildMesh.material.roughness = Math.max(0.25, preset.roughness);
+        }
+        this._gildMesh.material.alphaMap = this._metalTexture;
+        this._gildMesh.material.needsUpdate = true;
+        this._gildMesh.visible = true;
+        return true;
+    };
+
+    // 撤销描金后，如果整张 metal 画布都黑了(无花纹)，隐藏叠加层
+    ReliefManager.prototype._refreshGildVisibility = function () {
+        if (!this._gildMesh || !this._metalCtx) return;
+        var d = this._metalCtx.getImageData(0, 0, BUMP_SIZE, BUMP_SIZE).data;
+        var any = false;
+        for (var i = 0; i < d.length; i += 4) { if (d[i] > 10) { any = true; break; } }
+        this._gildMesh.visible = any;
     };
 
     // strength → bumpScale（正值；凸凹由花纹颜色编码，不用负 scale）
@@ -149,6 +191,7 @@
         if (snap.metal && this._metalCtx) {
             this._metalCtx.putImageData(snap.metal, 0, 0);
             if (this._metalTexture) this._metalTexture.needsUpdate = true;
+            this._refreshGildVisibility();
         }
         return true;
     };
@@ -211,6 +254,14 @@
         if (wantMetal) {
             this._metalCtx.drawImage(metalStencil, cx - pw / 2, cy - pw / 2, pw, pw);
             this._metalTexture.needsUpdate = true;
+            // 建立/更新描金叠加层：纯金属色只出现在 alphaMap(白花纹)区域
+            // 同时把陶器本体的 metalnessMap 去掉——避免陶土色地图被局部金属度搞暗
+            if (mesh.material.metalnessMap) {
+                mesh.material.metalnessMap = null;
+                mesh.material.metalness = 0;
+                mesh.material.needsUpdate = true;
+            }
+            this._ensureGildMesh(preset);
         }
 
         // 4. bumpScale 由 strength 控制

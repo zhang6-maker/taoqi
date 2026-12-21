@@ -1078,22 +1078,8 @@ class UIManager {
         const size = this._reliefSize();
         const finish = this._val('reliefFinish', 'none');
         const preset = (finish !== 'none' && THREE.MaterialPresets) ? THREE.MaterialPresets.get(finish) : null;
-        // 把材质预设传给 applyPattern：bumpMap 管凹凸、metalnessMap 只让花纹处有金属质感
+        // applyPattern：bumpMap 管凹凸 + 描金叠加层(alphaMap 白花纹)只让花纹那一小块显示纯金属色
         const ok = this.reliefManager.applyPattern(key, pt.u, pt.v, size, finish, preset);
-        // 颜色仍由彩色花纹图层提供（白底保留陶土色，花纹区域=金属色），只覆盖花纹那一小块
-        if (ok && finish !== 'none' && THREE.MaterialPresets && this.patternManager) {
-            const color = THREE.MaterialPresets.getColor(finish);
-            const idx = this.patternManager.addLayer({
-                pattern: key, method: 'decal', color: color,
-                u: pt.u, v: pt.v, width: size, height: size,
-                rotation: 0, mirror: false, layout: { type: 'single' }
-            });
-            if (idx >= 0) {
-                if (!this._reliefColorLayers) this._reliefColorLayers = [];
-                this._reliefColorLayers.push(idx);
-                this._renderPatternLayerList();
-            }
-        }
         console.log('浮雕/阴刻压印:', mode, key, 'UV', pt.u.toFixed(3), pt.v.toFixed(3), '材质:', finish, '成功:', ok);
     }
 
@@ -1125,17 +1111,7 @@ class UIManager {
 
     undoRelief() {
         if (!this.reliefManager) return;
-        if (this.reliefManager.undo()) {
-            // 同步移除这次压印附带的彩色花纹图层（降序删，避免索引偏移）
-            if (this._reliefColorLayers && this._reliefColorLayers.length) {
-                const idx = this._reliefColorLayers.pop();
-                if (this.patternManager && this.patternManager.removeLayer) {
-                    this.patternManager.removeLayer(idx);
-                    this._renderPatternLayerList();
-                }
-            }
-            console.log('浮雕/阴刻已撤销');
-        }
+        if (this.reliefManager.undo()) console.log('浮雕/阴刻已撤销');
     }
 
     _setupFiringControls() {
