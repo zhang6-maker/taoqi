@@ -25,6 +25,7 @@ class UIManager {
         this.reliefPreview = null;      // 浮雕盖章半透明花纹预览贴片
         this._reliefGhosts = [];        // 浮雕排列预览的其余半透明贴片（环绕/网格）
         this.reliefPendingUV = null;    // 当前预览落点 UV
+        this._reliefPreviewTimer = 0;   // 真实管线预览节流时间戳
         this.stampMode = false;      // 盖章模式：点陶器表面直接印花纹
         this.stampPreview = null;    // 盖章预览贴片
         this.stampPending = null;    // 待确认的预览位置（UV+世界点+法线）
@@ -849,10 +850,10 @@ class UIManager {
         const openBtn = document.getElementById('showReliefPanelBtn');
         if (openBtn) openBtn.addEventListener('click', () => this.showReliefPanel());
 
-        // 材质色泽切换：刷新预览贴片颜色（金/银/铁一眼可见）
+        // 材质色泽切换：真实管线重绘预览（金/银/铁一眼可见）
         const finishSel = document.getElementById('reliefFinish');
         if (finishSel) finishSel.addEventListener('change', () => {
-            if (this.reliefStampActive) this._refreshReliefPreviewTexture();
+            if (this.reliefStampActive) this._refreshReliefStampPreview();
         });
 
         // 排列方式切换：显示对应参数 + 实时刷新排列预览
@@ -882,23 +883,19 @@ class UIManager {
         });
         this._updateReliefSourceUI();
 
-        // 浮雕/阴刻切换：刷新预览贴片颜色（浮雕暖色/阴刻冷色）
+        // 浮雕/阴刻切换：真实管线重绘预览（凹凸方向实时可见）
         const modeSel = document.getElementById('reliefMode');
         if (modeSel) modeSel.addEventListener('change', () => {
-            if (this.reliefStampActive) this._refreshReliefPreviewTexture();
+            if (this.reliefStampActive) this._refreshReliefStampPreview();
         });
 
-        // 花纹大小滑块：改值时预览贴片实时缩放（所见即所得）
+        // 花纹大小滑块：改值时真实管线重绘预览（所见即所得）
         const sizeSlider = document.getElementById('reliefSize');
         if (sizeSlider) sizeSlider.addEventListener('input', () => {
             const l = document.getElementById('reliefSizeValue');
             if (l) l.textContent = sizeSlider.value;
-            const sz = parseFloat(sizeSlider.value) || 0.3;
-            // 压印模式下拖滑块要有即时反馈：即使预览当前隐藏（鼠标在面板上），
-            // 也用缓存落点把它显示出来，让用户看到花纹随滑块变大变小。
-            if (this.reliefStampActive) {
-                this._showReliefPreviewAtPending(sz);
-            }
+            // 压印模式下拖滑块用缓存落点重绘，看到的就是压印后的真实大小/凹凸
+            if (this.reliefStampActive) this._refreshReliefStampPreview();
         });
 
         // 强度 / 范围联动到 manager
@@ -907,6 +904,8 @@ class UIManager {
             const l = document.getElementById('reliefStrengthValue');
             if (l) l.textContent = strength.value;
             if (this.reliefManager) this.reliefManager.setStrength(parseFloat(strength.value));
+            // 凹凸强度进入 bumpScale，真实管线重绘即时可见
+            if (this.reliefStampActive) this._refreshReliefStampPreview();
         });
         const radius = document.getElementById('reliefRadius');
         if (radius) radius.addEventListener('input', () => {
@@ -997,7 +996,7 @@ class UIManager {
         const rotLabel = document.getElementById('reliefRotationValue');
         if (rotEl && rotLabel) rotLabel.textContent = rotEl.value + '°';
         this._updateReliefSpacingLabel();
-        if (this.reliefStampActive) this._showReliefPreviewAtPending(this._reliefSize());
+        if (this.reliefStampActive) this._refreshReliefStampPreview();
     }
 
     // 浮雕纹样缩略图（复用花纹画廊的绘制接口，动态生成所有纹样）
@@ -1049,8 +1048,12 @@ class UIManager {
             if (this.patternDialogActive) this.hideAddPatternPanel();
             const mode = this._val('reliefMode', 'emboss');
             this.reliefManager.setMode(mode);
-            this._refreshReliefPreviewTexture();
+            // 开始一次预览事务：保存干净状态，之后所有实时预览都从它恢复再重绘
+            this.reliefManager.beginPreview();
+            this.reliefPendingUV = { u: 0.336, v: 0.609 }; // 默认正面中心，移入陶器后更新
+            this._refreshReliefStampPreview();
         } else {
+            this.reliefManager.cancelPreview(); // 未固化的预览不留痕
             this._hideAllReliefPreviews();
             this.reliefPendingUV = null;
         }
@@ -1091,53 +1094,58 @@ class UIManager {
         if (this.reliefPreview) this.reliefPreview.visible = false;
     }
 
-    // 按缓存落点显示压印预览，含排列（拖间距/数量/大小滑块时实时反馈）
-    // 用 getLayoutCenters 算出所有单元中心，主贴片放第一个、ghost 放其余，
-    // 和真实压印完全同一套排列 → 所见即所得。
+    // 收集当前所有压印参数——预览和正式压印共用同一份，杜绝两套算法不一致
+    _reliefApplyArgs() {
+        const key = this._val('reliefPatternType', 'plum');
+        const mode = this._val('reliefMode', 'emboss');
+        const finish = this._val('reliefFinish', 'none');
+        const preset = (finish !== 'none' && THREE.MaterialPresets) ? THREE.MaterialPresets.get(finish) : null;
+        const layout = this._val('reliefLayout', 'single');
+        const spacing = parseFloat(this._val('reliefSpacing', 1)) || 1;
+        const pt = (this.reliefPendingUV && this.reliefPendingUV.u != null)
+            ? this.reliefPendingUV : { u: 0.336, v: 0.609 };
+        return {
+            key: key,
+            u: pt.u, v: pt.v,
+            size: this._reliefSize(),
+            finishKey: finish, preset: preset,
+            layout: layout,
+            layoutOpts: {
+                count: parseInt(this._val('reliefCount', 8), 10),
+                cols: parseInt(this._val('reliefCols', 3), 10),
+                rows: parseInt(this._val('reliefRows', 3), 10),
+                span: (layout === 'ring') ? spacing : 1,
+                spacingU: spacing, spacingV: spacing
+            },
+            rotation: parseFloat(this._val('reliefRotation', 0)) || 0,
+            mode: mode
+        };
+    }
+
+    // 真实管线预览：直接把花纹画到 bumpMap/描金画布上，看到的就是压印后的样子。
+    // 鼠标移动高频，用 rAF 节流；参数变化（滑块/下拉）也走这里。
+    _refreshReliefStampPreview() {
+        if (!this.reliefStampActive || !this.reliefManager || !this.engine.clayMesh) return;
+        const self = this;
+        if (this._reliefPreviewTimer) return;
+        this._reliefPreviewTimer = requestAnimationFrame(function () {
+            self._reliefPreviewTimer = 0;
+            if (!self.reliefStampActive || !self.reliefManager) return;
+            const a = self._reliefApplyArgs();
+            self.reliefManager.setMode(a.mode);
+            const strengthEl = document.getElementById('reliefStrength');
+            if (strengthEl) self.reliefManager.setStrength(parseFloat(strengthEl.value) || 0.6);
+            self.reliefManager.previewPattern(
+                a.key, a.u, a.v, a.size, a.finishKey, a.preset,
+                a.layout, a.layoutOpts, a.rotation
+            );
+        });
+    }
+
+    // 兼容旧调用：更新落点后走真实管线预览
     _showReliefPreviewAtPending(sz) {
         if (!this.engine.clayMesh) return;
-        const u = (this.reliefPendingUV && this.reliefPendingUV.u != null) ? this.reliefPendingUV.u : 0.336;
-        const v = (this.reliefPendingUV && this.reliefPendingUV.v != null) ? this.reliefPendingUV.v : 0.609;
-        const layout = this._val('reliefLayout', 'single');
-        const sp = parseFloat(this._val('reliefSpacing', 1)) || 1;
-        let centers = [{ u: u, v: v }];
-        if (layout !== 'single' && this.patternManager && this.patternManager.getLayoutCenters) {
-            const got = this.patternManager.getLayoutCenters({
-                type: layout,
-                count: Math.max(2, Math.min(16, parseInt(this._val('reliefCount', 8), 10) || 8)),
-                span: layout === 'ring' ? sp : 1,
-                cols: Math.max(1, Math.min(16, parseInt(this._val('reliefCols', 3), 10) || 3)),
-                rows: Math.max(1, Math.min(16, parseInt(this._val('reliefRows', 3), 10) || 3)),
-                spacingU: sp, spacingV: sp
-            }, u, v);
-            if (got && got.length) centers = got;
-        }
-        const preview = this._ensureReliefPreview();
-        // 主贴片放第一个中心
-        this._placePreviewAtUV(preview, centers[0].u, centers[0].v);
-        this._scaleReliefPreview(preview, sz, centers[0].v);
-        this._rotateReliefPreview(preview);
-        preview.visible = true;
-        // 其余单元用 ghost 贴片（复用主贴片的 geometry/material）
-        const needed = Math.max(0, centers.length - 1);
-        while (this._reliefGhosts.length < needed) {
-            const m = new THREE.Mesh(preview.geometry, preview.material);
-            m.renderOrder = 999;
-            this.engine.scene.add(m);
-            this._reliefGhosts.push(m);
-        }
-        while (this._reliefGhosts.length > needed) {
-            const m = this._reliefGhosts.pop();
-            this.engine.scene.remove(m);
-        }
-        for (let i = 0; i < needed; i++) {
-            const g = this._reliefGhosts[i];
-            const c = centers[i + 1];
-            this._placePreviewAtUV(g, c.u, c.v);
-            this._scaleReliefPreview(g, sz, c.v);
-            this._rotateReliefPreview(g);
-            g.visible = true;
-        }
+        this._refreshReliefStampPreview();
     }
 
     // 绕贴片法线(局部 Z)旋转花纹，匹配压印时的 rotation
@@ -1172,33 +1180,25 @@ class UIManager {
         return isFinite(v) ? v : 0.3;
     }
 
-    // 点击陶器：在预览落点压印（盖章式，直接生效，无需再点确认）
+    // 点击陶器：预览模式下内容已画在真实画布上，这里只做固化（压入撤销栈）；
+    // 非预览模式（外部直接调用）仍走一次性压印。两种方式共用 _reliefApplyArgs 参数。
     applyReliefPattern() {
         if (!this.reliefManager || !this.engine.clayMesh) return;
-        const mode = this._val('reliefMode', 'emboss');
-        this.reliefManager.setMode(mode);
+        const a = this._reliefApplyArgs();
+        this.reliefManager.setMode(a.mode);
         const strengthEl = document.getElementById('reliefStrength');
         if (strengthEl) this.reliefManager.setStrength(parseFloat(strengthEl.value) || 0.6);
-        const key = this._val('reliefPatternType', 'plum');
-        const pt = this.reliefPendingUV || { u: 0.336, v: 0.609 };
-        const size = this._reliefSize();
-        const finish = this._val('reliefFinish', 'none');
-        const preset = (finish !== 'none' && THREE.MaterialPresets) ? THREE.MaterialPresets.get(finish) : null;
-        // 排列方式 + 间距（环绕=占圆周跨度，网格=单元间距）
-        const layout = this._val('reliefLayout', 'single');
-        const spacing = parseFloat(this._val('reliefSpacing', 1)) || 1;
-        const layoutOpts = {
-            count: parseInt(this._val('reliefCount', 8), 10),
-            cols: parseInt(this._val('reliefCols', 3), 10),
-            rows: parseInt(this._val('reliefRows', 3), 10),
-            span: (layout === 'ring') ? spacing : 1,
-            spacingU: spacing,
-            spacingV: spacing
-        };
-        // applyPattern：bump 管凹凸 + 描金层(alphaMap 白花纹)只让花纹处显示纯金属色 + 排列
-        const rotation = parseFloat(this._val('reliefRotation', 0)) || 0;
-        const n = this.reliefManager.applyPattern(key, pt.u, pt.v, size, finish, preset, layout, layoutOpts, rotation);
-        console.log('浮雕/阴刻压印:', mode, key, 'UV', pt.u.toFixed(3), pt.v.toFixed(3), '材质:', finish, '排列:', layout, '单元:', n);
+
+        if (this.reliefStampActive && this.reliefManager._previewActive) {
+            // 预览已实时画好，固化并更新预览基线（可连续压印）
+            this.reliefManager.commitPreview();
+            console.log('浮雕/阴刻压印(固化):', a.mode, a.key, 'UV', a.u.toFixed(3), a.v.toFixed(3), '材质:', a.finishKey, '排列:', a.layout);
+            return;
+        }
+        const n = this.reliefManager.applyPattern(
+            a.key, a.u, a.v, a.size, a.finishKey, a.preset, a.layout, a.layoutOpts, a.rotation
+        );
+        console.log('浮雕/阴刻压印:', a.mode, a.key, 'UV', a.u.toFixed(3), a.v.toFixed(3), '材质:', a.finishKey, '排列:', a.layout, '单元:', n);
     }
 
     // 开关笔刷模式：开启后鼠标在陶器上拖动即刷出凸/凹
@@ -1331,6 +1331,8 @@ class UIManager {
     
     switchMode() {
         this.currentMode = this.currentMode === 'making' ? 'firing' : 'making';
+        // 退出未固化的压印预览，避免切换后残留临时花纹（已压印内容在 previewBase 中保留）
+        if (this.reliefStampActive) this.toggleReliefStamp();
         
         const switchModeBtn = document.getElementById('switchModeBtn');
         const modeIndicator = document.getElementById('modeIndicator');
@@ -2329,13 +2331,20 @@ class UIManager {
                 }
                 return;
             }
-            // 浮雕压印模式：半透明花纹预览跟随鼠标，点击即压（和盖章同款交互）
+            // 浮雕压印模式：真实管线预览跟随鼠标（看到的就是压印后的凹凸/材质），点击固化
             if (self.reliefStampActive) {
                 const hit = self._raycastClay(e);
-                if (!hit) { self._hideAllReliefPreviews(); self.reliefPendingUV = null; return; }
-                // 统一走排列预览：鼠标落点作为排列起点，显示所有环绕/网格单元
+                if (!hit) {
+                    // 移出陶器：恢复干净预览态（擦掉临时花纹），保留落点供滑块用
+                    if (self.reliefManager && self.reliefManager._previewActive) {
+                        self.reliefManager.cancelPreview();
+                        self.reliefManager.beginPreview();
+                    }
+                    self._hideAllReliefPreviews();
+                    return;
+                }
                 self.reliefPendingUV = { u: hit.uv ? hit.uv.x : 0.5, v: hit.uv ? hit.uv.y : 0.5 };
-                self._showReliefPreviewAtPending(self._reliefSize());
+                self._refreshReliefStampPreview();
                 return;
             }
             // 弹窗实时预览：打开弹窗后，鼠标在陶器上移动即可随时移动预览位置
@@ -2372,12 +2381,24 @@ class UIManager {
         });
         // 点击陶器：浮雕压印直接生效 / 花纹盖章钉住待确认
         canvas.addEventListener('click', function (e) {
-            // 浮雕压印：在预览落点直接压成浮雕/阴刻（盖章式，所见即所得）
+            // 浮雕压印：点击位置即压印位置——同步重绘一次再固化，所见即所得
             if (self.reliefStampActive) {
                 const hit = self._raycastClay(e);
                 if (!hit || !hit.uv) return;
                 self.reliefPendingUV = { u: hit.uv.x, v: hit.uv.y };
-                self.applyReliefPattern();
+                // 取消未执行的 rAF，用点击落点同步画一遍，确保固化内容和点击位置一致
+                if (self._reliefPreviewTimer) { cancelAnimationFrame(self._reliefPreviewTimer); self._reliefPreviewTimer = 0; }
+                if (self.reliefManager && self.reliefManager._previewActive) {
+                    const a = self._reliefApplyArgs();
+                    self.reliefManager.setMode(a.mode);
+                    const strengthEl = document.getElementById('reliefStrength');
+                    if (strengthEl) self.reliefManager.setStrength(parseFloat(strengthEl.value) || 0.6);
+                    self.reliefManager.previewPattern(
+                        a.key, a.u, a.v, a.size, a.finishKey, a.preset,
+                        a.layout, a.layoutOpts, a.rotation
+                    );
+                }
+                self.applyReliefPattern(); // 固化（commitPreview）
                 return;
             }
             if (!self.stampMode) return;

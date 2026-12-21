@@ -38,6 +38,9 @@
         this.strength = 0.4;    // 强度：bumpScale（转印）与位移系数（笔刷）
         this.radius = 0.25;     // 笔刷半径(世界单位)
         this._undoStack = [];
+        // 预览事务：预览时把花纹临时画到真实 bump/描金画布上，所见即所得
+        this._previewBase = null;   // 进入预览前的干净状态快照
+        this._previewActive = false;
         // bumpMap
         this._bumpCanvas = null;
         this._bumpCtx = null;
@@ -173,24 +176,23 @@
         });
     };
 
-    // ---- 撤销快照：顶点 + bump + 所有描金层画布 ----
-    ReliefManager.prototype._saveSnapshot = function () {
+    // ---- 状态快照：顶点 + bump + 所有描金层画布（撤销 / 预览共用）----
+    ReliefManager.prototype._captureState = function () {
         var gild = {};
         var self = this;
         Object.keys(this._gildLayers).forEach(function (k) {
             gild[k] = self._gildLayers[k].ctx.getImageData(0, 0, BUMP_SIZE, BUMP_SIZE);
         });
-        this._undoStack.push({
+        return {
             verts: this.engine.vertices ? this.engine.vertices.map(function (v) { return v.clone(); }) : null,
             bump: this._bumpCtx ? this._bumpCtx.getImageData(0, 0, BUMP_SIZE, BUMP_SIZE) : null,
             gild: gild
-        });
-        if (this._undoStack.length > 10) this._undoStack.shift();
+        };
     };
 
-    ReliefManager.prototype.undo = function () {
-        if (!this._undoStack.length) return false;
-        var snap = this._undoStack.pop();
+    // 恢复一份快照：快照里有的层还原；快照里没有的层清成黑底（覆盖"快照后才新建"的层）
+    ReliefManager.prototype._restoreState = function (snap) {
+        if (!snap) return false;
         if (snap.verts && this.engine.vertices) {
             for (var i = 0; i < this.engine.vertices.length; i++) this.engine.vertices[i].copy(snap.verts[i]);
             if (this.engine.updateGeometry) this.engine.updateGeometry();
@@ -200,7 +202,6 @@
             if (this._bumpTexture) this._bumpTexture.needsUpdate = true;
         }
         var self = this;
-        // 恢复快照里已有的层
         Object.keys(snap.gild || {}).forEach(function (k) {
             var layer = self._gildLayers[k];
             if (layer) {
@@ -208,7 +209,6 @@
                 layer.texture.needsUpdate = true;
             }
         });
-        // 快照之后才创建的层（如先金后银、撤销银）：清空成黑底，否则撤销清不掉。
         Object.keys(this._gildLayers).forEach(function (k) {
             if (!(snap.gild && snap.gild[k])) {
                 var layer = self._gildLayers[k];
@@ -219,6 +219,51 @@
         });
         this._refreshGildVisibility();
         return true;
+    };
+
+    ReliefManager.prototype._saveSnapshot = function () {
+        this._undoStack.push(this._captureState());
+        if (this._undoStack.length > 10) this._undoStack.shift();
+    };
+
+    ReliefManager.prototype.undo = function () {
+        if (!this._undoStack.length) return false;
+        return this._restoreState(this._undoStack.pop());
+    };
+
+    // ---- 预览事务：预览直接画到真实画布，所见即所得 ----
+    // beginPreview：进入压印模式时保存一份干净状态；之后每次预览先从它恢复，
+    // 再走和正式压印完全相同的 applyPattern 绘制逻辑 → 预览 == 最终结果。
+    ReliefManager.prototype.beginPreview = function () {
+        // 先确保 bump 画布存在（灰底），否则捕获的快照 bump=null，撤销时无法恢复凹凸
+        if (this.mode) this._ensureBumpMap();
+        this._previewBase = this._captureState();
+        this._previewActive = true;
+    };
+    // cancelPreview：退出预览，恢复干净状态（没有点击固化就不留下花纹）
+    ReliefManager.prototype.cancelPreview = function () {
+        if (!this._previewActive) return false;
+        this._restoreState(this._previewBase);
+        this._previewBase = null;
+        this._previewActive = false;
+        return true;
+    };
+    // commitPreview：点击固化。预览内容已经画在真实画布上，只需把"预览前状态"
+    // 压入撤销栈（供撤销回到压印前），并把当前状态设为新的预览基线（可连续压印）。
+    ReliefManager.prototype.commitPreview = function () {
+        if (!this._previewActive) return false;
+        if (this._previewBase) {
+            this._undoStack.push(this._previewBase);
+            if (this._undoStack.length > 10) this._undoStack.shift();
+        }
+        this._previewBase = this._captureState(); // 已压印状态成为下一次预览的新基线
+        return true;
+    };
+    // 预览绘制：先恢复到基线，再调用真实压印逻辑（但不入撤销栈）
+    ReliefManager.prototype.previewPattern = function (key, u, v, size, finishKey, preset, layout, layoutOpts, rotation) {
+        if (!this._previewActive || !this._previewBase) return false;
+        this._restoreState(this._previewBase);
+        return this.applyPattern(key, u, v, size, finishKey, preset, layout, layoutOpts, rotation, true);
     };
 
     // 顶点 i 处真实表面法线
@@ -237,7 +282,7 @@
 
     // ---- 模板转印：凹凸 + 可选描金，支持排列 ----
     // key 纹样；u,v 落点；size UV 比例；finishKey/preset 材质；layout/layoutOpts 排列
-    ReliefManager.prototype.applyPattern = function (key, u, v, size, finishKey, preset, layout, layoutOpts, rotation) {
+    ReliefManager.prototype.applyPattern = function (key, u, v, size, finishKey, preset, layout, layoutOpts, rotation, isPreview) {
         if (!this.mode) return false;
         var mesh = this.engine.clayMesh;
         if (!mesh || !mesh.material) return false;
@@ -278,8 +323,9 @@
         }
 
         // 必须先建层再快照：否则首次压印某材质时快照里没有该层，撤销清不掉它的花纹。
+        // 预览时由 previewPattern 负责恢复基线（快照），这里不再入撤销栈。
         var gildLayer = wantMetal ? this._ensureGildLayer(finishKey, preset) : null;
-        this._saveSnapshot();
+        if (!isPreview) this._saveSnapshot();
         var baseW = clamp(size, 0.08, 0.6, 0.28) * BUMP_SIZE;
         var bumpCtx = this._bumpCtx;
         var total = 0;
