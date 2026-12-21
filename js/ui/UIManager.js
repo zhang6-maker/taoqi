@@ -1076,9 +1076,11 @@ class UIManager {
         const key = this._val('reliefPatternType', 'plum');
         const pt = this.reliefPendingUV || { u: 0.336, v: 0.609 };
         const size = this._reliefSize();
-        const ok = this.reliefManager.applyPattern(key, pt.u, pt.v, size);
-        // 若选了金属材质：bumpMap 只管凹凸，另加一层同形彩色花纹让浮雕有金/银/铁色泽
         const finish = this._val('reliefFinish', 'none');
+        const preset = (finish !== 'none' && THREE.MaterialPresets) ? THREE.MaterialPresets.get(finish) : null;
+        // 把材质预设传给 applyPattern：bumpMap 管凹凸、metalnessMap 只让花纹处有金属质感
+        const ok = this.reliefManager.applyPattern(key, pt.u, pt.v, size, finish, preset);
+        // 颜色仍由彩色花纹图层提供（白底保留陶土色，花纹区域=金属色），只覆盖花纹那一小块
         if (ok && finish !== 'none' && THREE.MaterialPresets && this.patternManager) {
             const color = THREE.MaterialPresets.getColor(finish);
             const idx = this.patternManager.addLayer({
@@ -2614,8 +2616,9 @@ class UIManager {
             THREE.MaterialPresets.applyToMaterial(this.engine.clayMaterial, key);
             glazeColorForEngine = THREE.MaterialPresets.getColor(key);
         } else if (this.engine.clayMaterial) {
-            // 普通釉色：恢复非金属质感
-            this.engine.clayMaterial.metalness = 0;
+            // 普通釉色：若有浮雕描金的 metalnessMap，保持 metalness=1 让贴图继续只作用于花纹处；
+            // 否则恢复非金属质感
+            this.engine.clayMaterial.metalness = this.engine.clayMaterial.metalnessMap ? 0.45 : 0;
             this.engine.clayMaterial.roughness = 0.35;
         }
         glazeColor = glazeColorForEngine;
