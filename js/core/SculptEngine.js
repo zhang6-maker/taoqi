@@ -29,6 +29,7 @@ class SculptEngine extends EventEmitter {
         this.isMouseDown = false;
         this.isRightMouseDown = false;
         this.isSculpting = false;
+        this.sculptingEnabled = true; // 制作模式才允许捏土；烧制模式关闭，避免误改陶土形状
         this.lastMousePosition = { x: 0, y: 0 };
         
         // 操作模式
@@ -1126,7 +1127,9 @@ class SculptEngine extends EventEmitter {
             if (this.glazingMode) {
                 this.isMouseDown = true;
                 this.applyGlazePainting(event);
-            } else {
+            } else if (this.sculptingEnabled !== false) {
+                // 仅制作模式允许捏土；烧制模式 sculptingEnabled=false，跳过塑形，
+                // 但盖章/花纹预览/上釉由 UIManager 自己的画布监听处理，不受影响。
                 this.isMouseDown = true;
                 this.isSculpting = true;
                 this.isSubtract = event.shiftKey;
@@ -1231,7 +1234,8 @@ class SculptEngine extends EventEmitter {
         if (this.isMouseDown) {
             if (this.glazingMode) {
                 this.applyGlazePainting(event);
-            } else if (this.isSculpting) {
+            } else if (this.isSculpting && this.sculptingEnabled !== false) {
+                // 双保险：烧制模式即使残留 isSculpting 也不塑形
                 this.isSubtract = event.shiftKey;
                 this.applySculpting(event);
             }

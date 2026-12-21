@@ -879,6 +879,8 @@ class UIManager {
         const saveExportSection = document.getElementById('saveExportSection');
         
         if (this.currentMode === 'firing') {
+            // 烧制模式禁用捏土，避免误改陶土形状（花纹/上釉/盖章不受影响）
+            if (this.engine) this.engine.sculptingEnabled = false;
             document.body.classList.add('firing-mode');
             if (switchModeBtn) switchModeBtn.innerHTML = '🏺 切换到制作模式';
             if (modeIndicator) modeIndicator.textContent = '烧制模式';
@@ -920,6 +922,8 @@ class UIManager {
             
             this.engine.transferPotteryToKiln();
         } else {
+            // 切回制作模式，恢复捏土
+            if (this.engine) this.engine.sculptingEnabled = true;
             document.body.classList.remove('firing-mode');
             if (switchModeBtn) switchModeBtn.innerHTML = '🔥 切换到烧制模式';
             if (modeIndicator) modeIndicator.textContent = '制作模式';

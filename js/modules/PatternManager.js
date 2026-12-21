@@ -159,6 +159,226 @@
                 }
                 ctx.restore();
             }
+        },
+
+        // ===== 扩充纹样：传统陶瓷经典纹样（多层绘制，细节更丰富）=====
+        'cloud': {
+            name: '如意云纹',
+            draw: function (ctx, s, color) {
+                var cx = s / 2, cy = s / 2, R = s * 0.34;
+                ctx.save();
+                ctx.strokeStyle = color; ctx.lineWidth = s * 0.035; ctx.lineCap = 'round';
+                // 三朵卷云：每朵一个大螺旋 + 小卷尾
+                for (var i = 0; i < 3; i++) {
+                    var a = i / 3 * Math.PI * 2 - Math.PI / 2;
+                    var px = cx + Math.cos(a) * R * 0.55, py = cy + Math.sin(a) * R * 0.55;
+                    ctx.beginPath();
+                    ctx.arc(px, py, R * 0.26, 0, Math.PI * 1.7);
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.arc(px + R * 0.2, py + R * 0.12, R * 0.1, 0, Math.PI * 1.9);
+                    ctx.stroke();
+                }
+                // 中心如意头
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - R * 0.16);
+                ctx.quadraticCurveTo(cx + R * 0.3, cy - R * 0.1, cx, cy + R * 0.18);
+                ctx.quadraticCurveTo(cx - R * 0.3, cy - R * 0.1, cx, cy - R * 0.16);
+                ctx.fill();
+                ctx.restore();
+            }
+        },
+        'peony': {
+            name: '牡丹纹',
+            draw: function (ctx, s, color) {
+                var cx = s / 2, cy = s / 2, R = s * 0.38;
+                ctx.save();
+                // 外层花瓣（8瓣，淡色描边）
+                ctx.strokeStyle = color; ctx.lineWidth = s * 0.022;
+                for (var i = 0; i < 8; i++) {
+                    ctx.save(); ctx.translate(cx, cy); ctx.rotate(i / 8 * Math.PI * 2);
+                    ctx.beginPath();
+                    ctx.moveTo(0, -R * 0.18);
+                    ctx.bezierCurveTo(-R * 0.42, -R * 0.5, -R * 0.3, -R, 0, -R * 0.82);
+                    ctx.bezierCurveTo(R * 0.3, -R, R * 0.42, -R * 0.5, 0, -R * 0.18);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+                // 内层花瓣（6瓣，实心）
+                ctx.fillStyle = color; ctx.globalAlpha = 0.85;
+                for (var j = 0; j < 6; j++) {
+                    ctx.save(); ctx.translate(cx, cy); ctx.rotate(j / 6 * Math.PI * 2 + 0.3);
+                    ctx.beginPath();
+                    ctx.moveTo(0, -R * 0.1);
+                    ctx.quadraticCurveTo(-R * 0.26, -R * 0.42, 0, -R * 0.55);
+                    ctx.quadraticCurveTo(R * 0.26, -R * 0.42, 0, -R * 0.1);
+                    ctx.fill();
+                    ctx.restore();
+                }
+                // 花蕊
+                ctx.globalAlpha = 1; ctx.fillStyle = '#ffd54f';
+                ctx.beginPath(); ctx.arc(cx, cy, R * 0.13, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = color;
+                for (var k = 0; k < 5; k++) {
+                    var a = k / 5 * Math.PI * 2;
+                    ctx.beginPath();
+                    ctx.arc(cx + Math.cos(a) * R * 0.08, cy + Math.sin(a) * R * 0.08, R * 0.025, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+        },
+        'bat': {
+            name: '蝙蝠纹（福）',
+            draw: function (ctx, s, color) {
+                var cx = s / 2, cy = s / 2, R = s * 0.4;
+                ctx.save();
+                ctx.fillStyle = color;
+                // 对称双翼
+                for (var side = -1; side <= 1; side += 2) {
+                    ctx.beginPath();
+                    ctx.moveTo(cx, cy);
+                    ctx.quadraticCurveTo(cx + side * R * 0.3, cy - R * 0.45, cx + side * R * 0.72, cy - R * 0.3);
+                    ctx.quadraticCurveTo(cx + side * R * 0.95, cy - R * 0.1, cx + side * R * 0.78, cy + R * 0.1);
+                    ctx.quadraticCurveTo(cx + side * R * 0.6, cy - R * 0.05, cx + side * R * 0.5, cy + R * 0.18);
+                    ctx.quadraticCurveTo(cx + side * R * 0.35, cy - R * 0.02, cx, cy + R * 0.12);
+                    ctx.fill();
+                }
+                // 身体
+                ctx.beginPath(); ctx.ellipse(cx, cy + R * 0.02, R * 0.1, R * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+                // 耳
+                ctx.beginPath(); ctx.arc(cx - R * 0.07, cy - R * 0.18, R * 0.05, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(cx + R * 0.07, cy - R * 0.18, R * 0.05, 0, Math.PI * 2); ctx.fill();
+                ctx.restore();
+            }
+        },
+        'petal': {
+            name: '莲瓣纹',
+            draw: function (ctx, s, color) {
+                var cx = s / 2, cy = s / 2, R = s * 0.4;
+                ctx.save();
+                ctx.strokeStyle = color; ctx.lineWidth = s * 0.025;
+                // 8 个莲瓣，瓣尖朝外，带内线
+                for (var i = 0; i < 8; i++) {
+                    ctx.save(); ctx.translate(cx, cy); ctx.rotate(i / 8 * Math.PI * 2);
+                    ctx.beginPath();
+                    ctx.moveTo(0, -R * 0.15);
+                    ctx.quadraticCurveTo(-R * 0.3, -R * 0.55, 0, -R * 0.85);
+                    ctx.quadraticCurveTo(R * 0.3, -R * 0.55, 0, -R * 0.15);
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.moveTo(0, -R * 0.3); ctx.lineTo(0, -R * 0.72);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+                ctx.fillStyle = color;
+                ctx.beginPath(); ctx.arc(cx, cy, R * 0.12, 0, Math.PI * 2); ctx.fill();
+                ctx.restore();
+            }
+        },
+        'banana': {
+            name: '蕉叶纹',
+            draw: function (ctx, s, color) {
+                ctx.save();
+                ctx.strokeStyle = color; ctx.lineWidth = s * 0.025;
+                ctx.fillStyle = color; ctx.globalAlpha = 0.75;
+                // 三片蕉叶，叶脉清晰
+                for (var i = 0; i < 3; i++) {
+                    var x = s * (0.22 + i * 0.28);
+                    ctx.beginPath();
+                    ctx.moveTo(x, s * 0.85);
+                    ctx.quadraticCurveTo(x - s * 0.13, s * 0.45, x, s * 0.12);
+                    ctx.quadraticCurveTo(x + s * 0.13, s * 0.45, x, s * 0.85);
+                    ctx.fill();
+                    ctx.globalAlpha = 1; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = s * 0.012;
+                    ctx.beginPath(); ctx.moveTo(x, s * 0.8); ctx.lineTo(x, s * 0.18); ctx.stroke();
+                    ctx.strokeStyle = color; ctx.lineWidth = s * 0.025; ctx.globalAlpha = 0.75;
+                }
+                ctx.restore();
+            }
+        },
+        'vine': {
+            name: '缠枝纹',
+            draw: function (ctx, s, color, phase, cycles) {
+                ctx.save();
+                ctx.strokeStyle = color; ctx.lineWidth = s * 0.03; ctx.lineCap = 'round';
+                // 连续波浪藤蔓（环绕时相位连续）
+                var c = cycles == null ? 2 : cycles, start = phase || 0;
+                ctx.beginPath();
+                for (var x = 0; x <= s; x += 4) {
+                    var y = s * 0.5 + Math.sin((start + x / s * c) * Math.PI * 2) * s * 0.16;
+                    if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+                // 藤上卷叶
+                ctx.fillStyle = color;
+                for (var i = 0; i < 4; i++) {
+                    var lx = s * (0.12 + i * 0.25);
+                    var ly = s * 0.5 + Math.sin((start + (lx / s) * c) * Math.PI * 2) * s * 0.16;
+                    ctx.beginPath();
+                    ctx.ellipse(lx, ly, s * 0.07, s * 0.035, (i % 2 ? -0.6 : 0.6), 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+        },
+        'diamond': {
+            name: '锦地菱纹',
+            draw: function (ctx, s, color) {
+                ctx.save();
+                ctx.strokeStyle = color; ctx.lineWidth = s * 0.02;
+                var n = 3, step = s / n;
+                // 斜向交叉网格
+                for (var i = -n; i <= n * 2; i++) {
+                    ctx.beginPath(); ctx.moveTo(i * step, 0); ctx.lineTo(i * step - s, s); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(i * step, s); ctx.lineTo(i * step - s, 0); ctx.stroke();
+                }
+                // 交点小菱
+                ctx.fillStyle = color;
+                for (var r = 0; r <= n; r++) for (var c = 0; c <= n; c++) {
+                    var x = (r + c) * step * 0.5, y = (r - c + n) * step * 0.5;
+                    if (x >= 0 && x <= s && y >= 0 && y <= s) {
+                        ctx.beginPath();
+                        ctx.moveTo(x, y - step * 0.1); ctx.lineTo(x + step * 0.1, y);
+                        ctx.lineTo(x, y + step * 0.1); ctx.lineTo(x - step * 0.1, y);
+                        ctx.fill();
+                    }
+                }
+                ctx.restore();
+            }
+        },
+        'fish': {
+            name: '鱼纹',
+            draw: function (ctx, s, color) {
+                var cx = s / 2, cy = s / 2, R = s * 0.38;
+                ctx.save();
+                ctx.fillStyle = color;
+                // 鱼身
+                ctx.beginPath(); ctx.ellipse(cx, cy, R * 0.62, R * 0.34, 0, 0, Math.PI * 2); ctx.fill();
+                // 鱼尾
+                ctx.beginPath();
+                ctx.moveTo(cx - R * 0.55, cy);
+                ctx.lineTo(cx - R * 0.95, cy - R * 0.36);
+                ctx.lineTo(cx - R * 0.95, cy + R * 0.36);
+                ctx.fill();
+                // 背鳍
+                ctx.beginPath();
+                ctx.moveTo(cx - R * 0.1, cy - R * 0.28);
+                ctx.lineTo(cx + R * 0.15, cy - R * 0.55);
+                ctx.lineTo(cx + R * 0.3, cy - R * 0.25);
+                ctx.fill();
+                // 眼睛
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath(); ctx.arc(cx + R * 0.38, cy - R * 0.08, R * 0.09, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = color;
+                ctx.beginPath(); ctx.arc(cx + R * 0.4, cy - R * 0.08, R * 0.04, 0, Math.PI * 2); ctx.fill();
+                // 水线
+                ctx.strokeStyle = color; ctx.lineWidth = s * 0.02;
+                ctx.beginPath(); ctx.moveTo(cx - R * 0.7, cy + R * 0.6);
+                ctx.quadraticCurveTo(cx, cy + R * 0.45, cx + R * 0.7, cy + R * 0.6); ctx.stroke();
+                ctx.restore();
+            }
         }
     };
 
