@@ -662,8 +662,36 @@ class UIManager {
         }
     }
 
+    // 材质色泽下拉：选金属预设时自动把预设色写入颜色选择器，并回调刷新预览
+    _bindFinishSelect(finishId, colorId, afterFn) {
+        const fin = document.getElementById(finishId);
+        const col = document.getElementById(colorId);
+        if (!fin) return;
+        fin.addEventListener('change', () => {
+            const key = fin.value;
+            if (key !== 'custom' && col && THREE.MaterialPresets) {
+                col.value = THREE.MaterialPresets.getColor(key);
+            }
+            if (afterFn) afterFn();
+        });
+        // 用户手动改颜色时，自动把下拉切回"自定义"
+        if (col) col.addEventListener('input', () => {
+            if (fin.value !== 'custom') fin.value = 'custom';
+        });
+    }
+
     _setupPatternControls() {
         const self = this;
+
+        // 花纹弹窗 / 盖章：材质色泽预设
+        this._bindFinishSelect('dlgPatternFinish', 'dlgPatternColor', () => {
+            this._renderPatternGallery();
+            this.updatePatternDialogPreview();
+        });
+        this._bindFinishSelect('stampFinish', 'patternColor', () => {
+            this._renderStampGallery();
+            this._refreshStampPreviewTexture();
+        });
 
         // 打开花纹弹窗
         const openBtn = document.getElementById('showAddPatternPanelBtn');
@@ -819,6 +847,12 @@ class UIManager {
         const self = this;
         const openBtn = document.getElementById('showReliefPanelBtn');
         if (openBtn) openBtn.addEventListener('click', () => this.showReliefPanel());
+
+        // 材质色泽切换：刷新预览贴片颜色（金/银/铁一眼可见）
+        const finishSel = document.getElementById('reliefFinish');
+        if (finishSel) finishSel.addEventListener('change', () => {
+            if (this.reliefStampActive) this._refreshReliefPreviewTexture();
+        });
 
         // 纹样来源切换：模板转印显示纹样画廊，笔刷显示范围滑块
         const sourceSel = document.getElementById('reliefSource');
@@ -987,8 +1021,10 @@ class UIManager {
         if (!this.reliefPreview || !this.patternManager) return;
         const key = this._val('reliefPatternType', 'plum');
         const mode = this._val('reliefMode', 'emboss');
-        // 浮雕暖色、阴刻冷色，直观区分
-        const color = mode === 'engrave' ? '#2b7fa8' : '#b5651d';
+        // 优先用选中的金属材质色；无材质时用浮雕暖色/阴刻冷色区分
+        const finish = this._val('reliefFinish', 'none');
+        let color = mode === 'engrave' ? '#2b7fa8' : '#b5651d';
+        if (finish !== 'none' && THREE.MaterialPresets) color = THREE.MaterialPresets.getColor(finish);
         const cv = this.patternManager.createPatternCanvas(key, color, 256);
         const tex = new THREE.CanvasTexture(cv);
         if (this.reliefPreview.material.map) this.reliefPreview.material.map.dispose();
@@ -1041,7 +1077,22 @@ class UIManager {
         const pt = this.reliefPendingUV || { u: 0.336, v: 0.609 };
         const size = this._reliefSize();
         const ok = this.reliefManager.applyPattern(key, pt.u, pt.v, size);
-        console.log('浮雕/阴刻压印:', mode, key, 'UV', pt.u.toFixed(3), pt.v.toFixed(3), '成功:', ok);
+        // 若选了金属材质：bumpMap 只管凹凸，另加一层同形彩色花纹让浮雕有金/银/铁色泽
+        const finish = this._val('reliefFinish', 'none');
+        if (ok && finish !== 'none' && THREE.MaterialPresets && this.patternManager) {
+            const color = THREE.MaterialPresets.getColor(finish);
+            const idx = this.patternManager.addLayer({
+                pattern: key, method: 'decal', color: color,
+                u: pt.u, v: pt.v, width: size, height: size,
+                rotation: 0, mirror: false, layout: { type: 'single' }
+            });
+            if (idx >= 0) {
+                if (!this._reliefColorLayers) this._reliefColorLayers = [];
+                this._reliefColorLayers.push(idx);
+                this._renderPatternLayerList();
+            }
+        }
+        console.log('浮雕/阴刻压印:', mode, key, 'UV', pt.u.toFixed(3), pt.v.toFixed(3), '材质:', finish, '成功:', ok);
     }
 
     // 开关笔刷模式：开启后鼠标在陶器上拖动即刷出凸/凹
@@ -1072,7 +1123,17 @@ class UIManager {
 
     undoRelief() {
         if (!this.reliefManager) return;
-        if (this.reliefManager.undo()) console.log('浮雕/阴刻已撤销');
+        if (this.reliefManager.undo()) {
+            // 同步移除这次压印附带的彩色花纹图层（降序删，避免索引偏移）
+            if (this._reliefColorLayers && this._reliefColorLayers.length) {
+                const idx = this._reliefColorLayers.pop();
+                if (this.patternManager && this.patternManager.removeLayer) {
+                    this.patternManager.removeLayer(idx);
+                    this._renderPatternLayerList();
+                }
+            }
+            console.log('浮雕/阴刻已撤销');
+        }
     }
 
     _setupFiringControls() {
@@ -2546,6 +2607,19 @@ class UIManager {
         const overallEl = document.getElementById('overallGlazeColor');
         const glazeColor = overallEl ? overallEl.value : document.getElementById('glazeColor').value;
         
+        // 金属釉：解析 metal:key，颜色走 setGlazeColor，metalness/roughness 应用到陶器材质
+        let glazeColorForEngine = glazeColor;
+        if (glazeColor && glazeColor.indexOf('metal:') === 0 && THREE.MaterialPresets && this.engine.clayMaterial) {
+            const key = glazeColor.slice(6);
+            THREE.MaterialPresets.applyToMaterial(this.engine.clayMaterial, key);
+            glazeColorForEngine = THREE.MaterialPresets.getColor(key);
+        } else if (this.engine.clayMaterial) {
+            // 普通釉色：恢复非金属质感
+            this.engine.clayMaterial.metalness = 0;
+            this.engine.clayMaterial.roughness = 0.35;
+        }
+        glazeColor = glazeColorForEngine;
+
         console.log('开始烧制！目标温度:', targetTemp, '°C');
         
         let stages;
@@ -3318,6 +3392,13 @@ class UIManager {
         // 使用新的装饰方法
         if (this.engine && typeof this.engine.addNewDecoration === 'function') {
             this.engine.addNewDecoration(size, thickness, type, rotationX, rotationY, rotationZ);
+            // 给刚创建的装饰应用金属材质色泽
+            const finish = this._val('decorationFinish', 'none');
+            if (finish !== 'none' && THREE.MaterialPresets) {
+                const meshes = this.engine.decorationMeshes;
+                const last = meshes && meshes.length ? meshes[meshes.length - 1] : this.engine.selectedObject;
+                THREE.MaterialPresets.applyToMesh(last, finish);
+            }
         }
         
         const panel = document.getElementById('addDecorationPanel');
