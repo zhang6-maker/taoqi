@@ -6257,6 +6257,13 @@ class SculptEngine extends EventEmitter {
             }
             colorAttribute.needsUpdate = true;
             this.clayMaterial.color.set(0xffffff);
+        } else if (isTransparent) {
+            // 透明釉：透出陶土胎色，而不是烧制过程中被设成的浅白（用户看到"变白"）
+            if (this.baseClayColor) this.clayMaterial.color.copy(this.baseClayColor);
+        } else if (this.glazeColor) {
+            // 没用画笔画色、只选了整体釉色：烧制后应显示所选整体釉色，
+            // 而不是 ramp 阶段被陶土棕冲淡的灰绿（用户看到"选了绿却发白/发灰"）。
+            this.clayMaterial.color.copy(this.glazeColor);
         }
         
         if (this.clayMaterial instanceof THREE.MeshPhysicalMaterial) {
