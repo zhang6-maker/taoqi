@@ -5896,11 +5896,19 @@ class SculptEngine extends EventEmitter {
                 let b = originalB + (originalB - avg) * saturationBoost;
                 
                 const brightnessBoost = thicknessFactor * 0.2 * progress;
-                r = Math.min(1, r + brightnessBoost);
-                g = Math.min(1, g + brightnessBoost);
-                b = Math.min(1, b + brightnessBoost);
+                r = r + brightnessBoost;
+                g = g + brightnessBoost;
+                b = b + brightnessBoost;
+                // 上下都要 clamp：饱和放大后近 0 的通道会变负，烧制出杂色
+                r = Math.max(0, Math.min(1, r));
+                g = Math.max(0, Math.min(1, g));
+                b = Math.max(0, Math.min(1, b));
                 
                 colorAttribute.setXYZ(i, r, g, b);
+                // 同步回 vertexColors，否则下一步 applyFinalGlazeEffect 读到旧值、两条逻辑脱节
+                this.vertexColors[i * 3] = r;
+                this.vertexColors[i * 3 + 1] = g;
+                this.vertexColors[i * 3 + 2] = b;
             }
         }
         
@@ -6147,7 +6155,26 @@ class SculptEngine extends EventEmitter {
             }
         }
         
-        colorAttribute.needsUpdate = true;
+        // 画笔涂色后烧制：最终显示 = 材质色 × 顶点色。若材质色是陶土棕，会把画笔色乘暗
+        // （和描金被乘暗同一类问题）。修法：有画笔涂色时，把整体釉色烘焙进未涂区域的顶点色，
+        // 再把材质色设白，让显示完全由顶点色主导——涂过的地方显示画笔色，没涂的显示整体釉色。
+        let hasBrushPaint = false;
+        for (let i = 0; i < this.glazeThickness.length; i++) {
+            if (this.glazeThickness[i] > 0.01) { hasBrushPaint = true; break; }
+        }
+        if (hasBrushPaint) {
+            const overall = this.glazeColor || new THREE.Color(0xffffff);
+            for (let i = 0; i < this.vertices.length; i++) {
+                if (this.glazeThickness[i] <= 0.01) {
+                    this.vertexColors[i * 3] = overall.r;
+                    this.vertexColors[i * 3 + 1] = overall.g;
+                    this.vertexColors[i * 3 + 2] = overall.b;
+                    colorAttribute.setXYZ(i, overall.r, overall.g, overall.b);
+                }
+            }
+            colorAttribute.needsUpdate = true;
+            this.clayMaterial.color.set(0xffffff);
+        }
         
         if (this.clayMaterial instanceof THREE.MeshPhysicalMaterial) {
             const gloss = this.glazeGloss / 100;
@@ -6158,7 +6185,7 @@ class SculptEngine extends EventEmitter {
             this.clayMaterial.needsUpdate = true;
         }
         
-        console.log('最终釉面效果已应用，陶土类型:', this.clayType, '釉透明度:', this.glazeOpacity);
+        console.log('最终釉面效果已应用，陶土类型:', this.clayType, '釉透明度:', this.glazeOpacity, '画笔涂色:', hasBrushPaint);
     }
     
     setClayWetness(wetness) {
