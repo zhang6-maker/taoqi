@@ -5470,12 +5470,42 @@ class SculptEngine extends EventEmitter {
         this.thicknessMapSnapshot = null;
     }
     
+    // 上釉模式的"素坯底"：未涂区顶点色在 1.0（白，制作模式）与陶土色（上釉模式）间切换。
+    // 顶点色是相乘模型，白釉涂区亮度上限=1.0，若素坯也是1.0则白釉涂上去没有对比（热力图才看得见）。
+    // 上釉时把未涂区压成陶土色（<1），白釉涂区（生釉~0.82）就明显比底亮，肉眼可见。
+    _setGlazeBaseColor(useClay) {
+        if (!this.vertexColors || !this.glazeThickness) return;
+        const base = (useClay && this.baseClayColor) ? this.baseClayColor : null;
+        for (let i = 0; i < this.vertexColors.length; i += 3) {
+            // 只处理未涂区；已涂区保持生釉态/目标色不被覆盖
+            if (this.glazeThickness[i / 3] <= 0.01) {
+                this.vertexColors[i]     = base ? base.r : 1.0;
+                this.vertexColors[i + 1] = base ? base.g : 1.0;
+                this.vertexColors[i + 2] = base ? base.b : 1.0;
+            }
+        }
+        if (this.clayGeometry && this.clayGeometry.attributes.color) {
+            const attr = this.clayGeometry.attributes.color;
+            for (let i = 0; i < this.vertices.length; i++) {
+                attr.setXYZ(i, this.vertexColors[i * 3], this.vertexColors[i * 3 + 1], this.vertexColors[i * 3 + 2]);
+            }
+            attr.needsUpdate = true;
+        }
+    }
+
     clearGlaze() {
         this.saveGlazeState();
         
-        for (let i = 0; i < this.vertexColors.length; i++) {
-            this.vertexColors[i] = 1.0;
-            if (this.glazeTargetColors) this.glazeTargetColors[i] = 1.0;
+        const clayBase = this.glazingMode && this.baseClayColor ? this.baseClayColor : null;
+        for (let i = 0; i < this.vertexColors.length; i += 3) {
+            this.vertexColors[i]     = clayBase ? clayBase.r : 1.0;
+            this.vertexColors[i + 1] = clayBase ? clayBase.g : 1.0;
+            this.vertexColors[i + 2] = clayBase ? clayBase.b : 1.0;
+            if (this.glazeTargetColors) {
+                this.glazeTargetColors[i] = 1.0;
+                this.glazeTargetColors[i + 1] = 1.0;
+                this.glazeTargetColors[i + 2] = 1.0;
+            }
         }
         
         for (let i = 0; i < this.glazeThickness.length; i++) {
@@ -5484,7 +5514,7 @@ class SculptEngine extends EventEmitter {
         
         const colorAttribute = this.clayGeometry.attributes.color;
         for (let i = 0; i < this.vertices.length; i++) {
-            colorAttribute.setXYZ(i, 1.0, 1.0, 1.0);
+            colorAttribute.setXYZ(i, this.vertexColors[i * 3], this.vertexColors[i * 3 + 1], this.vertexColors[i * 3 + 2]);
         }
         colorAttribute.needsUpdate = true;
         

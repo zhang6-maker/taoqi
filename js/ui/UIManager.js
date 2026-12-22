@@ -1910,20 +1910,26 @@ class UIManager {
             toggleGlazingBtn.classList.add('active');
             brushControls.style.display = 'block';
             glazeTools.style.display = 'block';
-            // 真实工艺：上釉前是素坯（浅色），材质色归白让生釉态正确显现，不被陶土棕乘暗
+            // 真实工艺：上釉前是素坯，材质色归白让生釉态正确显现，不被陶土棕乘暗
             if (this.engine.clayMaterial && this.engine.baseClayColor) {
                 this.engine.clayMaterial.color.set(0xffffff);
                 this.engine.clayMaterial.roughness = 0.85; // 生釉粉质哑光
                 this.engine.clayMaterial.clearcoat = 0.05;
             }
+            // 关键：未涂区顶点色压成陶土色（<1），白釉涂区(生釉~0.82)才明显比底亮、肉眼可见。
+            // 必须在 glazingMode 设好之后调用（clearGlaze 依赖它判断基准色）。
+            this.engine.glazingMode = true;
+            this.engine._setGlazeBaseColor(true);
         } else {
             toggleGlazingBtn.innerHTML = '🎨 开启釉色涂抹';
             toggleGlazingBtn.classList.remove('active');
             brushControls.style.display = 'none';
             glazeTools.style.display = 'none';
-            // 退出上釉：恢复陶土本色（未烧制时）
+            // 退出上釉：恢复陶土本色 + 未涂区顶点色回白（未烧制时）
             if (this.engine.clayMaterial && this.engine.baseClayColor && !this.engine._hasBurned) {
                 this.engine.clayMaterial.color.copy(this.engine.baseClayColor);
+                this.engine.glazingMode = false;
+                this.engine._setGlazeBaseColor(false);
             }
         }
         
