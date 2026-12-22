@@ -137,6 +137,10 @@ class SculptEngine extends EventEmitter {
         this.vertexColors = null;
         // 釉色饱和目标色（真实工艺：涂色时显示生釉粉质态，烧制玻化后渐变到此饱和色）
         this.glazeTargetColors = null;
+        // 生釉态（未烧釉浆）：向灰白粉质混合。白釉 target=1 → 约0.82 灰白，
+        // 比未涂区的纯白 1.0 暗一截，肉眼能看出涂没涂（真实工艺釉浆本就是灰白不透明）。
+        this.rawGlazeMix = 0.55;
+        this.rawGlazeTint = 0.68;
         // 厚度热力图显示前的釉色快照（独立数组，避免与 color attribute 共享被覆盖）
         this.thicknessMapSnapshot = null;
         this.glazeThickness = null;
@@ -5335,11 +5339,14 @@ class SculptEngine extends EventEmitter {
                     this.glazeTargetColors[i * 3] = tR;
                     this.glazeTargetColors[i * 3 + 1] = tG;
                     this.glazeTargetColors[i * 3 + 2] = tB;
-                    // 生釉态：向白色混合（粉质偏浅），烧制时才渐变到饱和色
-                    const rawMix = 0.45;
-                    const rawR = tR + (1 - tR) * rawMix;
-                    const rawG = tG + (1 - tG) * rawMix;
-                    const rawB = tB + (1 - tB) * rawMix;
+                    // 生釉态：向灰白粉质混合（不是纯白！否则白釉 target=1 时生釉态也是 1，
+                    // 和未涂区顶点色 1 完全相同，肉眼看不见涂没涂，只有厚度热力图能分辨）。
+                    // 灰白基色 0.68 + 混合 0.55 → 白釉生釉态约 0.82，明显比未涂的 1.0 灰暗。
+                    const rawMix = this.rawGlazeMix;
+                    const tint = this.rawGlazeTint;
+                    const rawR = tR + (tint - tR) * rawMix;
+                    const rawG = tG + (tint - tG) * rawMix;
+                    const rawB = tB + (tint - tB) * rawMix;
                     this.vertexColors[i * 3] = currentR + (rawR - currentR) * mixFactor;
                     this.vertexColors[i * 3 + 1] = currentG + (rawG - currentG) * mixFactor;
                     this.vertexColors[i * 3 + 2] = currentB + (rawB - currentB) * mixFactor;
@@ -5917,17 +5924,18 @@ class SculptEngine extends EventEmitter {
         if (!this._hasBrushPaintForFire || !this.glazeTargetColors || !this.clayGeometry) return;
         const t = Math.max(0, Math.min(1, progress));
         const eased = t * t * (3 - 2 * t); // smoothstep：前期慢、后期显色
-        const rawMix = 0.45;
+        const rawMix = this.rawGlazeMix;
+        const tint = this.rawGlazeTint;
         const attr = this.clayGeometry.attributes.color;
         for (let i = 0; i < this.vertices.length; i++) {
             if (this.glazeThickness[i] <= 0.01) continue; // 只处理涂色区
             const tr = this.glazeTargetColors[i * 3];
             const tg = this.glazeTargetColors[i * 3 + 1];
             const tb = this.glazeTargetColors[i * 3 + 2];
-            // 生釉态（向白混）→ 饱和目标色
-            const rawR = tr + (1 - tr) * rawMix;
-            const rawG = tg + (1 - tg) * rawMix;
-            const rawB = tb + (1 - tb) * rawMix;
+            // 生釉态（向灰白粉质混，与 paintGlaze 一致）→ 饱和目标色
+            const rawR = tr + (tint - tr) * rawMix;
+            const rawG = tg + (tint - tg) * rawMix;
+            const rawB = tb + (tint - tb) * rawMix;
             const r = rawR + (tr - rawR) * eased;
             const g = rawG + (tg - rawG) * eased;
             const b = rawB + (tb - rawB) * eased;
