@@ -1088,6 +1088,10 @@
                         <button class="action-btn primary-btn" id="saveProjectBtn">
                             💾 保存作品
                         </button>
+                        <button class="action-btn secondary-btn" id="importProjectBtn">
+                            📂 导入作品
+                        </button>
+                        <input type="file" id="importProjectFile" accept=".json,application/json" style="display:none">
                         <button class="action-btn secondary-btn" id="exportImageBtn">
                             📷 拍照记录
                         </button>
@@ -1217,7 +1221,7 @@
                     <li><b>上釉色</b>：点「🎨 开启釉色涂抹」，选好颜色和笔刷大小/硬度，在陶器上拖动涂色；「画笔设置」可调笔刷。</li>
                     <li><b>加装饰</b>：可加泥料、把手；「花纹装饰」里选纹样盖章或弹窗排列；「浮雕/阴刻」有两种玩法：<b>盖章</b>＝点「开启压印」后鼠标移动预览、点击压上（可调大小/材质/排列）；<b>自由笔触</b>＝来源切到「笔刷」后点「开启笔刷」，按住左键在陶器上拖动即可写字画画，可调范围和深度。</li>
                     <li><b>釉色与烧制（真实工艺）</b>：涂釉时是粉质偏浅的「生釉」状态，烧制中随升温逐渐玻化、变饱和鲜亮，冷却后定色。点右上「切换到烧制模式」，选整体釉色和目标温度，点「🔥 开始烧制」，等待升温→保温→冷却完成。</li>
-                    <li><b>导出</b>：完成后在「保存导出」里选格式下载模型。</li>
+                    <li><b>保存与导出</b>：「💾 保存作品」把当前陶器存成 JSON 存档，下次用「📂 导入作品」选该文件即可接着做；「📷 拍照记录」保存当前陶器成品图（PNG）；「🏺 导出陶器」选格式下载 3D 模型。</li>
                 </ol>
                 <div style="margin-top:16px;background:#f5f7ff;border-left:4px solid #667eea;padding:10px 14px;border-radius:6px;">
                     <b>小提示</b>：鼠标左键拖动旋转视角、滚轮缩放；右键拖动也可转动视角。想重来可用「作品已重置」相关按钮。所有操作都能在左侧面板找到对应入口。

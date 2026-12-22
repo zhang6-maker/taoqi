@@ -287,7 +287,8 @@ class SculptEngine extends EventEmitter {
         
         this.renderer = new THREE.WebGLRenderer({ 
             canvas: this.canvas, 
-            antialias: true 
+            antialias: true,
+            preserveDrawingBuffer: true // 让 canvas.toDataURL() 拍照能拿到画面，否则 WebGL 每帧清空缓冲→黑屏
         });
         
         if (!this.renderer) {
@@ -6444,7 +6445,18 @@ class SculptEngine extends EventEmitter {
             vertices: this.vertices.map(v => ({ x: v.x, y: v.y, z: v.z })),
             originalPositions: this.originalPositions.map(v => ({ x: v.x, y: v.y, z: v.z })),
             vertexColors: Array.from(this.vertexColors),
+            glazeTargetColors: this.glazeTargetColors ? Array.from(this.glazeTargetColors) : null,
             glazeThickness: Array.from(this.glazeThickness),
+            // 材质外观（烧制后的金属釉/光泽等），导入时一并还原
+            material: this.clayMaterial ? {
+                color: '#' + this.clayMaterial.color.getHexString(),
+                metalness: this.clayMaterial.metalness,
+                roughness: this.clayMaterial.roughness,
+                clearcoat: this.clayMaterial.clearcoat,
+                clearcoatRoughness: this.clayMaterial.clearcoatRoughness,
+                reflectivity: this.clayMaterial.reflectivity,
+                envMapIntensity: this.clayMaterial.envMapIntensity
+            } : null,
             clayWetness: this.clayWetness,
             clayPlasticity: this.clayPlasticity,
             clayHardness: this.clayHardness,
@@ -6465,6 +6477,111 @@ class SculptEngine extends EventEmitter {
             originalClaySize: this.originalClaySize,
             hasUserModifiedPottery: this.hasUserModifiedPottery
         };
+    }
+
+    // 导入作品：把 saveProject() 导出的 JSON 状态完整还原，可接着编辑/烧制。
+    // 向后兼容：旧存档无 glazeTargetColors / material 时用 vertexColors 兜底。
+    loadProject(state) {
+        if (!state || !state.vertices || !state.vertexColors) {
+            console.error('导入失败：存档格式不正确');
+            return false;
+        }
+        const count = state.vertices.length;
+        if (count < 3 || state.vertexColors.length < count * 3) {
+            console.error('导入失败：顶点数据长度不匹配');
+            return false;
+        }
+
+        // 先设形状/尺寸，再按标准几何重建（保证顶点数与存档一致，且 originalClayShape/Size 同步）
+        if (state.originalClayShape) this.originalClayShape = state.originalClayShape;
+        if (state.originalClaySize != null) this.originalClaySize = state.originalClaySize;
+        if (this.clayMesh) {
+            const parent = this.clayMesh.parent;
+            if (parent) parent.remove(this.clayMesh);
+            if (this.clayMesh.geometry) this.clayMesh.geometry.dispose();
+        }
+        this.createSphere();
+
+        // 顶点数不一致（存档来自不同分段/版本）则拒绝，避免错位
+        if (this.vertices.length !== count) {
+            console.error('导入失败：几何顶点数不匹配', this.vertices.length, 'vs', count);
+            return false;
+        }
+
+        // 还原顶点坐标 + 原始位置
+        for (let i = 0; i < count; i++) {
+            const v = state.vertices[i];
+            const o = (state.originalPositions && state.originalPositions[i]) || v;
+            this.vertices[i].set(v.x, v.y, v.z);
+            this.originalPositions[i].set(o.x, o.y, o.z);
+        }
+        this.updateGeometry();
+
+        // 还原顶点色 / 烧制目标色 / 釉厚度
+        this.vertexColors.set(state.vertexColors);
+        if (state.glazeTargetColors && state.glazeTargetColors.length === count * 3) {
+            this.glazeTargetColors.set(state.glazeTargetColors);
+        } else if (this.glazeTargetColors) {
+            // 旧存档无目标色：用当前顶点色兜底
+            this.glazeTargetColors.set(state.vertexColors);
+        }
+        if (state.glazeThickness && state.glazeThickness.length === count) {
+            this.glazeThickness.set(state.glazeThickness);
+        } else {
+            this.glazeThickness.fill(0);
+        }
+        const colorAttr = this.clayGeometry.attributes.color;
+        for (let i = 0; i < count; i++) {
+            colorAttr.setXYZ(i, this.vertexColors[i * 3], this.vertexColors[i * 3 + 1], this.vertexColors[i * 3 + 2]);
+        }
+        colorAttr.needsUpdate = true;
+
+        // 还原物理/釉参数
+        if (state.baseClayColor) {
+            this.baseClayColor = new THREE.Color(state.baseClayColor.r, state.baseClayColor.g, state.baseClayColor.b);
+        }
+        if (state.clayType) this.clayType = state.clayType;
+        if (state.glazeColor) {
+            this.glazeColor = new THREE.Color(state.glazeColor.r, state.glazeColor.g, state.glazeColor.b);
+            if (this.currentGlazeColor) this.currentGlazeColor.copy(this.glazeColor);
+        }
+        if (state.glazeGloss != null) this.glazeGloss = state.glazeGloss;
+        if (state.glazeOpacity != null) this.glazeOpacity = state.glazeOpacity;
+        if (state.clayWetness != null) this.clayWetness = state.clayWetness;
+        if (state.clayPlasticity != null) this.clayPlasticity = state.clayPlasticity;
+        if (state.clayHardness != null) this.clayHardness = state.clayHardness;
+        if (state.hasUserModifiedPottery != null) this.hasUserModifiedPottery = state.hasUserModifiedPottery;
+
+        // 还原材质外观（金属釉/光泽等）+ 金属时挂 envMap
+        if (state.material && this.clayMaterial) {
+            const m = this.clayMaterial, sm = state.material;
+            if (sm.color) m.color.set(sm.color);
+            if (sm.metalness != null) m.metalness = sm.metalness;
+            if (sm.roughness != null) m.roughness = sm.roughness;
+            if (sm.clearcoat != null) m.clearcoat = sm.clearcoat;
+            if (sm.clearcoatRoughness != null) m.clearcoatRoughness = sm.clearcoatRoughness;
+            if (sm.reflectivity != null) m.reflectivity = sm.reflectivity;
+            if (sm.envMapIntensity != null) m.envMapIntensity = sm.envMapIntensity;
+            if (m.metalness > 0.1) {
+                const env = this._ensureClayEnvMap && this._ensureClayEnvMap();
+                if (env) m.envMap = env;
+            }
+            m.needsUpdate = true;
+        }
+
+        // 重算底部贴合转盘（导入顶点的最低点可能和初始球不同）
+        this.clayGeometry.computeBoundingBox();
+        if (this.clayGeometry.boundingBox && this.clayMesh) {
+            this.clayMesh.position.y = 0.24 - this.clayGeometry.boundingBox.min.y;
+        }
+
+        // 清掉可能残留的热力图/釉撤销历史，避免导入后撤销跳到旧状态
+        this.thicknessMapSnapshot = null;
+        this.showThicknessMap = false;
+        if (this.glazeHistory) this.glazeHistory.length = 0;
+
+        console.log('作品导入成功，顶点:', count);
+        return true;
     }
     
     setClayColor(color, clayType = null) {
@@ -6507,10 +6624,14 @@ class SculptEngine extends EventEmitter {
     }
     
     exportImage() {
+        // 拍前强制渲染一帧，配合 preserveDrawingBuffer:true 保证拿到当前画面而非黑屏
+        if (this.renderer && this.scene && this.camera) {
+            this.renderer.render(this.scene, this.camera);
+        }
         const canvas = this.canvas;
         const link = document.createElement('a');
         link.download = '陶艺作品_' + new Date().toISOString().slice(0, 19).replace(/:/g, '-') + '.png';
-        link.href = canvas.toDataURL();
+        link.href = canvas.toDataURL('image/png');
         link.click();
     }
     

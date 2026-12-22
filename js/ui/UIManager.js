@@ -1321,6 +1321,17 @@ class UIManager {
         if (saveProjectBtn) {
             saveProjectBtn.addEventListener('click', () => this.saveProject());
         }
+
+        const importProjectBtn = document.getElementById('importProjectBtn');
+        const importProjectFile = document.getElementById('importProjectFile');
+        if (importProjectBtn && importProjectFile) {
+            importProjectBtn.addEventListener('click', () => importProjectFile.click());
+            importProjectFile.addEventListener('change', (e) => {
+                const file = e.target.files && e.target.files[0];
+                if (file) this.loadProject(file);
+                importProjectFile.value = ''; // 允许重复导入同一文件
+            });
+        }
         
         const exportImageBtn = document.getElementById('exportImageBtn');
         if (exportImageBtn) {
@@ -3004,6 +3015,38 @@ class UIManager {
             console.error('保存失败:', e);
             alert('保存失败，请重试');
         }
+    }
+
+    // 导入作品：读取 saveProject() 导出的 JSON，还原陶器后可继续编辑/烧制
+    loadProject(file) {
+        const reader = new FileReader();
+        reader.onload = () => {
+            try {
+                const state = JSON.parse(reader.result);
+                const ok = this.engine.loadProject(state);
+                if (!ok) throw new Error('存档数据无法还原');
+                // 导入重建了 clayMesh（在 wheelGroup），按当前模式放回正确父级，并同步模式互斥状态
+                if (this.currentMode === 'firing') {
+                    if (this.engine.transferPotteryToKiln) this.engine.transferPotteryToKiln();
+                } else if (this.engine.sculptingEnabled === false) {
+                    this.engine.sculptingEnabled = true;
+                }
+                // 若上釉模式开着，重设素坯底（导入的顶点色可能来自制作模式）
+                if (this.isGlazingMode && this.engine._setGlazeBaseColor) {
+                    this.engine._setGlazeBaseColor(true);
+                }
+                console.log('作品导入成功:', file.name);
+                alert('作品已导入，可以继续编辑');
+            } catch (e) {
+                console.error('导入失败:', e);
+                alert('导入失败：请选择由「保存作品」导出的 JSON 文件');
+            }
+        };
+        reader.onerror = () => {
+            console.error('读取文件失败');
+            alert('导入失败：文件读取错误');
+        };
+        reader.readAsText(file);
     }
     
     saveBlob(blob, filename) {
