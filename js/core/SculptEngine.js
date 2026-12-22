@@ -137,10 +137,13 @@ class SculptEngine extends EventEmitter {
         this.vertexColors = null;
         // 釉色饱和目标色（真实工艺：涂色时显示生釉粉质态，烧制玻化后渐变到此饱和色）
         this.glazeTargetColors = null;
-        // 生釉态（未烧釉浆）：向灰白粉质混合。白釉 target=1 → 约0.82 灰白，
-        // 比未涂区的纯白 1.0 暗一截，肉眼能看出涂没涂（真实工艺釉浆本就是灰白不透明）。
-        this.rawGlazeMix = 0.55;
+        // 生釉态：旧值 mix=0.55/tint=0.68 把所有彩色釉往灰白拉，粉色被冲成浅粉白 + 金属高光 → 白边。
+        // 现设 0：涂色即所选颜色（所见即所得、零白边）；白釉可见性由"上釉模式陶土底色"提供
+        // （见 _setGlazeBaseColor），不靠掺白。烧制时 _updateGlazeMaturity 起点也用同一值，不跳变。
+        this.rawGlazeMix = 0.0;
         this.rawGlazeTint = 0.68;
+        // 程序化摄影棚环境贴图：给金/银/铜/铁金属釉提供真实反射渐变，避免平涂塑料感
+        this._clayEnvMap = null;
         // 厚度热力图显示前的釉色快照（独立数组，避免与 color attribute 共享被覆盖）
         this.thicknessMapSnapshot = null;
         this.glazeThickness = null;
@@ -5410,6 +5413,36 @@ class SculptEngine extends EventEmitter {
         return this.glazingMode;
     }
     
+    // 程序化摄影棚 PMREM 环境贴图：让金属釉(金/银/铜/铁)有真实的反射明暗渐变，
+    // 而不是纯色灯光下的平涂亮黄/锡纸感。生成一次缓存，失败则静默降级。
+    _ensureClayEnvMap() {
+        if (this._clayEnvMap) return this._clayEnvMap;
+        var renderer = this.renderer;
+        if (!renderer || !THREE.PMREMGenerator) return null;
+        try {
+            var pmrem = new THREE.PMREMGenerator(renderer);
+            var envScene = new THREE.Scene();
+            envScene.background = new THREE.Color(0x38343a);
+            var geo = new THREE.PlaneGeometry(8, 8);
+            // 顶部主光箱
+            var top = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+            top.position.set(0, 4, 0); top.rotation.x = Math.PI / 2; envScene.add(top);
+            // 左右柔光条，拉出金属高光带
+            var s1 = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 8), new THREE.MeshBasicMaterial({ color: 0xfff2d8, side: THREE.DoubleSide }));
+            s1.position.set(-4, 0, 1.5); s1.rotation.y = Math.PI / 2; envScene.add(s1);
+            var s2 = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 8), new THREE.MeshBasicMaterial({ color: 0xdfe8ff, side: THREE.DoubleSide }));
+            s2.position.set(4, 0, -1.5); s2.rotation.y = -Math.PI / 2; envScene.add(s2);
+            var target = pmrem.fromScene(envScene, 0.04);
+            this._clayEnvMap = target.texture;
+            pmrem.dispose();
+            geo.dispose();
+            return this._clayEnvMap;
+        } catch (e) {
+            console.warn('陶器环境贴图生成失败，金属反射降级:', e.message);
+            return null;
+        }
+    }
+
     setGlazeColor(hexColor) {
         this.glazeColor.set(hexColor);
         this.currentGlazeColor.set(hexColor);

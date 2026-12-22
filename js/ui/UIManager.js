@@ -1910,14 +1910,17 @@ class UIManager {
             toggleGlazingBtn.classList.add('active');
             brushControls.style.display = 'block';
             glazeTools.style.display = 'block';
-            // 真实工艺：上釉前是素坯，材质色归白让生釉态正确显现，不被陶土棕乘暗
+            // 上釉笔刷视图：材质归白(不乘暗所选色)、金属度归零(避免白材质+高金属度产生银白高光白边)
             if (this.engine.clayMaterial && this.engine.baseClayColor) {
+                if (this.engine._glazingMetalBackup == null) {
+                    this.engine._glazingMetalBackup = this.engine.clayMaterial.metalness;
+                }
                 this.engine.clayMaterial.color.set(0xffffff);
+                this.engine.clayMaterial.metalness = 0;
                 this.engine.clayMaterial.roughness = 0.85; // 生釉粉质哑光
                 this.engine.clayMaterial.clearcoat = 0.05;
             }
-            // 关键：未涂区顶点色压成陶土色（<1），白釉涂区(生釉~0.82)才明显比底亮、肉眼可见。
-            // 必须在 glazingMode 设好之后调用（clearGlaze 依赖它判断基准色）。
+            // 未涂区顶点色压成陶土色，让白釉涂区比陶土底亮、肉眼可见（靠底色而非掺白）
             this.engine.glazingMode = true;
             this.engine._setGlazeBaseColor(true);
         } else {
@@ -1925,9 +1928,13 @@ class UIManager {
             toggleGlazingBtn.classList.remove('active');
             brushControls.style.display = 'none';
             glazeTools.style.display = 'none';
-            // 退出上釉：恢复陶土本色 + 未涂区顶点色回白（未烧制时）
+            // 退出上釉：恢复陶土本色 + 金属度 + 未涂区顶点色回白（未烧制时）
             if (this.engine.clayMaterial && this.engine.baseClayColor && !this.engine._hasBurned) {
                 this.engine.clayMaterial.color.copy(this.engine.baseClayColor);
+                if (this.engine._glazingMetalBackup != null) {
+                    this.engine.clayMaterial.metalness = this.engine._glazingMetalBackup;
+                    this.engine._glazingMetalBackup = null;
+                }
                 this.engine.glazingMode = false;
                 this.engine._setGlazeBaseColor(false);
             }
@@ -2746,6 +2753,13 @@ class UIManager {
         if (glazeColor && glazeColor.indexOf('metal:') === 0 && THREE.MaterialPresets && this.engine.clayMaterial) {
             const key = glazeColor.slice(6);
             THREE.MaterialPresets.applyToMaterial(this.engine.clayMaterial, key);
+            // 挂程序化摄影棚环境贴图，让金属釉有真实反射渐变（不再平涂塑料感）
+            const env = this.engine._ensureClayEnvMap && this.engine._ensureClayEnvMap();
+            if (env) {
+                this.engine.clayMaterial.envMap = env;
+                this.engine.clayMaterial.envMapIntensity = THREE.MaterialPresets.get(key).envIntensity || 1.0;
+                this.engine.clayMaterial.needsUpdate = true;
+            }
             glazeColorForEngine = THREE.MaterialPresets.getColor(key);
         } else if (this.engine.clayMaterial) {
             // 普通釉色：若有浮雕描金的 metalnessMap，保持 metalness=1 让贴图继续只作用于花纹处；
