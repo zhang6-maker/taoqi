@@ -5447,6 +5447,27 @@ class SculptEngine extends EventEmitter {
         // 隐藏时无从恢复——这正是"隐藏不管用"的根因。
         this.thicknessMapSnapshot = new Float32Array(this.vertexColors);
 
+        // 热力图是诊断视图：最终显示 = 材质色 × 顶点色。若材质是深色/金属(如整体金釉
+        // #ffd700 + metalness 0.85)，热力图蓝[0,0,1]会被金材质乘成纯黑[0,0,0]，
+        // 蓝→黄→红完全失真，看起来"和笔迹对不上/两次不一样"。显示时临时切中性材质，
+        // 隐藏时原样恢复。
+        if (this.clayMaterial && !this._heatmapMaterialBackup) {
+            const m = this.clayMaterial;
+            this._heatmapMaterialBackup = {
+                color: m.color.clone(),
+                metalness: m.metalness,
+                roughness: m.roughness,
+                clearcoat: m.clearcoat,
+                clearcoatRoughness: m.clearcoatRoughness,
+                reflectivity: m.reflectivity
+            };
+            m.color.set(0xffffff);
+            if ('metalness' in m) m.metalness = 0;
+            if ('roughness' in m) m.roughness = 0.9;
+            if ('clearcoat' in m) m.clearcoat = 0;
+            m.needsUpdate = true;
+        }
+
         for (let i = 0; i < this.vertices.length; i++) {
             const thickness = this.glazeThickness[i];
 
@@ -5469,6 +5490,19 @@ class SculptEngine extends EventEmitter {
         }
         colorAttribute.needsUpdate = true;
         this.thicknessMapSnapshot = null;
+
+        // 恢复热力图前的釉材质（金釉/金属度/光泽等）
+        if (this.clayMaterial && this._heatmapMaterialBackup) {
+            const m = this.clayMaterial, b = this._heatmapMaterialBackup;
+            if (b.color) m.color.copy(b.color);
+            if ('metalness' in m && b.metalness != null) m.metalness = b.metalness;
+            if ('roughness' in m && b.roughness != null) m.roughness = b.roughness;
+            if ('clearcoat' in m && b.clearcoat != null) m.clearcoat = b.clearcoat;
+            if ('clearcoatRoughness' in m && b.clearcoatRoughness != null) m.clearcoatRoughness = b.clearcoatRoughness;
+            if ('reflectivity' in m && b.reflectivity != null) m.reflectivity = b.reflectivity;
+            m.needsUpdate = true;
+            this._heatmapMaterialBackup = null;
+        }
     }
     
     // 上釉模式的"素坯底"：未涂区顶点色在 1.0（白，制作模式）与陶土色（上釉模式）间切换。
