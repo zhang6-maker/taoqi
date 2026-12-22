@@ -26,6 +26,7 @@ class UIManager {
         this._reliefGhosts = [];        // 浮雕排列预览的其余半透明贴片（环绕/网格）
         this.reliefPendingUV = null;    // 当前预览落点 UV
         this._reliefPreviewTimer = 0;   // 真实管线预览节流时间戳
+        this._reliefBrushPrevUV = null; // 自由笔触上一落点（连笔画用）
         this.stampMode = false;      // 盖章模式：点陶器表面直接印花纹
         this.stampPreview = null;    // 盖章预览贴片
         this.stampPending = null;    // 待确认的预览位置（UV+世界点+法线）
@@ -1909,11 +1910,21 @@ class UIManager {
             toggleGlazingBtn.classList.add('active');
             brushControls.style.display = 'block';
             glazeTools.style.display = 'block';
+            // 真实工艺：上釉前是素坯（浅色），材质色归白让生釉态正确显现，不被陶土棕乘暗
+            if (this.engine.clayMaterial && this.engine.baseClayColor) {
+                this.engine.clayMaterial.color.set(0xffffff);
+                this.engine.clayMaterial.roughness = 0.85; // 生釉粉质哑光
+                this.engine.clayMaterial.clearcoat = 0.05;
+            }
         } else {
             toggleGlazingBtn.innerHTML = '🎨 开启釉色涂抹';
             toggleGlazingBtn.classList.remove('active');
             brushControls.style.display = 'none';
             glazeTools.style.display = 'none';
+            // 退出上釉：恢复陶土本色（未烧制时）
+            if (this.engine.clayMaterial && this.engine.baseClayColor && !this.engine._hasBurned) {
+                this.engine.clayMaterial.color.copy(this.engine.baseClayColor);
+            }
         }
         
         this.engine.glazingMode = this.isGlazingMode;
@@ -2323,14 +2334,16 @@ class UIManager {
         const self = this;
         // 鼠标移动：半透明真实纹样预览跟随陶器表面（确认前可一直移动）
         canvas.addEventListener('mousemove', function (e) {
-            // 浮雕/阴刻笔刷：光标始终跟随鼠标显示位置/范围；按住左键才真正刷
+            // 浮雕/阴刻自由笔触：光标跟随；按住左键在 bump 画布上画连续笔画（可写字画画）
             if (self.reliefBrushMode && self.reliefManager) {
                 const hit = self._raycastClay(e);
                 self._updateReliefBrushCursor(hit); // 光标跟随（不按也显示，让位置/大小可见）
-                if (self.isMouseDownForRelief && hit) {
-                    const local = hit.point.clone();
-                    self.engine.clayMesh.worldToLocal(local);
-                    self.reliefManager.applyBrush(local);
+                if (self.isMouseDownForRelief && hit && hit.uv) {
+                    const uv = { u: hit.uv.x, v: hit.uv.y };
+                    const finish = self._val('reliefFinish', 'none');
+                    const preset = (finish !== 'none' && THREE.MaterialPresets) ? THREE.MaterialPresets.get(finish) : null;
+                    self.reliefManager.strokeBrushAtUV(uv.u, uv.v, self._reliefBrushPrevUV, finish, preset);
+                    self._reliefBrushPrevUV = uv;
                 }
                 return;
             }
@@ -2413,11 +2426,13 @@ class UIManager {
         canvas.addEventListener('mousedown', function (e) {
             if (self.reliefBrushMode && e.button === 0) {
                 self.isMouseDownForRelief = true;
+                self._reliefBrushPrevUV = null; // 新的一笔，不连上一笔的落点
                 if (self.reliefManager) self.reliefManager.beginStroke(); // 整笔压一份快照，可一次撤销
             }
         });
         window.addEventListener('mouseup', function () {
             self.isMouseDownForRelief = false;
+            self._reliefBrushPrevUV = null;
         });
     }
 
@@ -3353,6 +3368,8 @@ class UIManager {
     }
     
     _onFiringCompleted() {
+        // 标记已烧制：退出上釉模式时不再恢复陶土本色，保留烧制后的釉面
+        this.engine._hasBurned = true;
         const statusLight = document.getElementById('statusLight');
         const statusText = document.getElementById('statusText');
         

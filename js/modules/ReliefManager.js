@@ -394,7 +394,50 @@
         return affected;
     };
 
-    ReliefManager.prototype.beginStroke = function () { this._saveSnapshot(); };
+    // ---- 自由笔触：在 bump 画布上按 UV 画圆头笔画（浮雕白/阴刻黑），可写字画画 ----
+    // 顶点位移画不出精细笔画（球面顶点稀疏），像素级 bumpMap 才能保留形状。
+    // prevUV：上一落点，用于把相邻采样点连成连续笔画；无则不画连接线。
+    ReliefManager.prototype.strokeBrushAtUV = function (u, v, prevUV, finishKey, preset) {
+        if (!this.mode) return false;
+        if (!this._ensureBumpMap()) return false;
+        // 笔刷半径(世界单位)换算成 UV 比例：0.05~1.0 → 0.008~0.1
+        var radiusUV = clamp(this.radius * 0.08, 0.008, 0.1);
+        var halfW = radiusUV * BUMP_SIZE;
+        var cx = u * BUMP_SIZE, cy = (1 - v) * BUMP_SIZE;
+        var px = prevUV ? prevUV.u * BUMP_SIZE : cx;
+        var py = prevUV ? (1 - prevUV.v) * BUMP_SIZE : cy;
+        var isEmboss = this.mode === 'emboss';
+
+        function strokeCtx(ctx, color) {
+            ctx.save();
+            ctx.strokeStyle = color; ctx.fillStyle = color;
+            ctx.lineWidth = halfW * 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+            if (prevUV) {
+                ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(cx, cy); ctx.stroke();
+            } else {
+                ctx.beginPath(); ctx.arc(cx, cy, halfW, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.restore();
+        }
+        strokeCtx(this._bumpCtx, isEmboss ? '#ffffff' : '#000000');
+        this._bumpTexture.needsUpdate = true;
+
+        // 描金层同步：选了金属材质时，笔画处也显示金属色
+        var gild = (finishKey && finishKey !== 'none' && preset)
+            ? this._ensureGildLayer(finishKey, preset) : null;
+        if (gild) {
+            strokeCtx(gild.ctx, '#ffffff');
+            gild.texture.needsUpdate = true;
+            gild.mesh.visible = true;
+        }
+        return true;
+    };
+
+    ReliefManager.prototype.beginStroke = function () {
+        // 先建 bump 画布，否则快照 bump=null，撤销恢复不了笔画
+        if (this.mode) this._ensureBumpMap();
+        this._saveSnapshot();
+    };
 
     ReliefManager.prototype.clear = function () {
         if (!this._bumpCtx) return;

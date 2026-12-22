@@ -135,6 +135,8 @@ class SculptEngine extends EventEmitter {
         this.brushHardness = 0.5;
         this.showThicknessMap = false;
         this.vertexColors = null;
+        // 釉色饱和目标色（真实工艺：涂色时显示生釉粉质态，烧制玻化后渐变到此饱和色）
+        this.glazeTargetColors = null;
         // 厚度热力图显示前的釉色快照（独立数组，避免与 color attribute 共享被覆盖）
         this.thicknessMapSnapshot = null;
         this.glazeThickness = null;
@@ -757,6 +759,8 @@ class SculptEngine extends EventEmitter {
     }
     
     createSphere() {
+        // 新建陶器：重置烧制标志
+        this._hasBurned = false;
         // 创建适合拉坯的陶土几何体
         const radius = this.originalClaySize;
         const widthSegments = 128;
@@ -801,10 +805,14 @@ class SculptEngine extends EventEmitter {
 
         // 初始化顶点颜色属性（用于釉色涂抹）
         this.vertexColors = new Float32Array(vertexCount * 3);
+        this.glazeTargetColors = new Float32Array(vertexCount * 3); // 饱和目标色（烧制后显色）
         for (let i = 0; i < vertexCount; i++) {
             this.vertexColors[i * 3] = 1.0;
             this.vertexColors[i * 3 + 1] = 1.0;
             this.vertexColors[i * 3 + 2] = 1.0;
+            this.glazeTargetColors[i * 3] = 1.0;
+            this.glazeTargetColors[i * 3 + 1] = 1.0;
+            this.glazeTargetColors[i * 3 + 2] = 1.0;
         }
         this.clayGeometry.setAttribute('color', new THREE.BufferAttribute(this.vertexColors, 3));
         
@@ -5319,9 +5327,22 @@ class SculptEngine extends EventEmitter {
                     const currentB = this.vertexColors[i * 3 + 2];
 
                     const mixFactor = influence * mixBase;
-                    this.vertexColors[i * 3] = currentR + (glazeColor.r - currentR) * mixFactor;
-                    this.vertexColors[i * 3 + 1] = currentG + (glazeColor.g - currentG) * mixFactor;
-                    this.vertexColors[i * 3 + 2] = currentB + (glazeColor.b - currentB) * mixFactor;
+                    // 饱和目标色：烧制玻化后显示的最终色
+                    if (!this.glazeTargetColors) this.glazeTargetColors = new Float32Array(this.vertexColors.length).fill(1);
+                    const tR = this.glazeTargetColors[i * 3] + (glazeColor.r - this.glazeTargetColors[i * 3]) * mixFactor;
+                    const tG = this.glazeTargetColors[i * 3 + 1] + (glazeColor.g - this.glazeTargetColors[i * 3 + 1]) * mixFactor;
+                    const tB = this.glazeTargetColors[i * 3 + 2] + (glazeColor.b - this.glazeTargetColors[i * 3 + 2]) * mixFactor;
+                    this.glazeTargetColors[i * 3] = tR;
+                    this.glazeTargetColors[i * 3 + 1] = tG;
+                    this.glazeTargetColors[i * 3 + 2] = tB;
+                    // 生釉态：向白色混合（粉质偏浅），烧制时才渐变到饱和色
+                    const rawMix = 0.45;
+                    const rawR = tR + (1 - tR) * rawMix;
+                    const rawG = tG + (1 - tG) * rawMix;
+                    const rawB = tB + (1 - tB) * rawMix;
+                    this.vertexColors[i * 3] = currentR + (rawR - currentR) * mixFactor;
+                    this.vertexColors[i * 3 + 1] = currentG + (rawG - currentG) * mixFactor;
+                    this.vertexColors[i * 3 + 2] = currentB + (rawB - currentB) * mixFactor;
 
                     this.glazeThickness[i] = Math.min(1.0, this.glazeThickness[i] + thicknessIncrement * influence);
 
@@ -5342,7 +5363,8 @@ class SculptEngine extends EventEmitter {
     saveGlazeState() {
         const state = {
             vertexColors: new Float32Array(this.vertexColors),
-            glazeThickness: new Float32Array(this.glazeThickness)
+            glazeThickness: new Float32Array(this.glazeThickness),
+            glazeTargetColors: this.glazeTargetColors ? new Float32Array(this.glazeTargetColors) : null
         };
         
         this.glazeHistory.push(state);
@@ -5359,6 +5381,7 @@ class SculptEngine extends EventEmitter {
             const previousState = this.glazeHistory.pop();
             this.vertexColors = previousState.vertexColors;
             this.glazeThickness = previousState.glazeThickness;
+            if (previousState.glazeTargetColors) this.glazeTargetColors = previousState.glazeTargetColors;
             
             const colorAttribute = this.clayGeometry.attributes.color;
             for (let i = 0; i < this.vertices.length; i++) {
@@ -5445,6 +5468,7 @@ class SculptEngine extends EventEmitter {
         
         for (let i = 0; i < this.vertexColors.length; i++) {
             this.vertexColors[i] = 1.0;
+            if (this.glazeTargetColors) this.glazeTargetColors[i] = 1.0;
         }
         
         for (let i = 0; i < this.glazeThickness.length; i++) {
@@ -5545,6 +5569,7 @@ class SculptEngine extends EventEmitter {
     startFiringProgram(stages) {
         if (!this.clayMesh || !this.clayMaterial || !Array.isArray(stages) || stages.length === 0) return;
 
+        this._hasBurned = false; // 重新烧制：清除已烧制标志
         // 本次烧制是否有画笔涂色：有则烧制过程中保留顶点色，不被逐帧效果冲淡
         this._hasBrushPaintForFire = false;
         if (this.glazeThickness) {
@@ -5583,6 +5608,9 @@ class SculptEngine extends EventEmitter {
             let label = '准备';
             let currentTemp = 25;
             
+            // 真实工艺：烧制过程中釉料玻化，顶点色从生釉粉质态渐变为饱和色（越烧越显色）
+            this._updateGlazeMaturity(pTotal);
+
             if (curStage.type === 'ramp') {
                 label = '升温';
                 currentTemp = 25 + (curStage.targetTemp - 25) * pStage;
@@ -5883,6 +5911,34 @@ class SculptEngine extends EventEmitter {
         }, 1000);
     }
     
+    // 真实工艺：釉料玻化——涂色时的生釉粉质态随烧制进度渐变为饱和色。
+    // 每帧从目标色重新计算（不是累积），避免逐帧叠加把颜色冲淡。
+    _updateGlazeMaturity(progress) {
+        if (!this._hasBrushPaintForFire || !this.glazeTargetColors || !this.clayGeometry) return;
+        const t = Math.max(0, Math.min(1, progress));
+        const eased = t * t * (3 - 2 * t); // smoothstep：前期慢、后期显色
+        const rawMix = 0.45;
+        const attr = this.clayGeometry.attributes.color;
+        for (let i = 0; i < this.vertices.length; i++) {
+            if (this.glazeThickness[i] <= 0.01) continue; // 只处理涂色区
+            const tr = this.glazeTargetColors[i * 3];
+            const tg = this.glazeTargetColors[i * 3 + 1];
+            const tb = this.glazeTargetColors[i * 3 + 2];
+            // 生釉态（向白混）→ 饱和目标色
+            const rawR = tr + (1 - tr) * rawMix;
+            const rawG = tg + (1 - tg) * rawMix;
+            const rawB = tb + (1 - tb) * rawMix;
+            const r = rawR + (tr - rawR) * eased;
+            const g = rawG + (tg - rawG) * eased;
+            const b = rawB + (tb - rawB) * eased;
+            this.vertexColors[i * 3] = r;
+            this.vertexColors[i * 3 + 1] = g;
+            this.vertexColors[i * 3 + 2] = b;
+            attr.setXYZ(i, r, g, b);
+        }
+        attr.needsUpdate = true;
+    }
+
     applyGlazeFiringEffect(progress, temperature) {
         const colorAttribute = this.clayGeometry.attributes.color;
         const tempFactor = (temperature - 800) / 400;
@@ -5961,6 +6017,8 @@ class SculptEngine extends EventEmitter {
     }
     
     applyFinalGlazeEffect(temperature) {
+        // 烧制完成必调此方法：设已烧制标志（比事件更可靠，短 stages/异常也能覆盖）
+        this._hasBurned = true;
         const colorAttribute = this.clayGeometry.attributes.color;
         const tempFactor = (temperature - 800) / 400;
         
