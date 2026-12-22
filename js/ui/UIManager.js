@@ -628,6 +628,8 @@ class UIManager {
         if (brushSizeSlider) {
             brushSizeSlider.addEventListener('input', (e) => {
                 this.brushSize = parseFloat(e.target.value);
+                // 必须同步到引擎——paintGlaze 用的是 engine.brushSize，之前只改 UI 导致画笔大小不起作用
+                if (this.engine && this.engine.setBrushSize) this.engine.setBrushSize(this.brushSize);
                 this._updateBrushSizeDisplay();
             });
         }
@@ -636,6 +638,7 @@ class UIManager {
         if (brushHardnessSlider) {
             brushHardnessSlider.addEventListener('input', (e) => {
                 this.brushHardness = parseFloat(e.target.value);
+                if (this.engine && this.engine.setBrushHardness) this.engine.setBrushHardness(this.brushHardness);
                 this._updateBrushHardnessDisplay();
             });
         }

@@ -566,7 +566,6 @@ class SculptEngine extends EventEmitter {
         const kilnGeometry = new THREE.CylinderGeometry(3, 3.5, 4, 16);
         const kilnMaterial = new THREE.MeshLambertMaterial({ 
             color: 0x8B4513,
-            roughness: 0.8,
             transparent: true,
             opacity: 0.3
         });
@@ -887,16 +886,31 @@ class SculptEngine extends EventEmitter {
         this.emit('clay:shape_changed', { shape });
     }
 
-    // 更新原始泥料大小并重新创建几何体
+    // 更新原始泥料大小：按比例缩放当前所有顶点，保留已做好的形状/釉色/花纹。
+    // 旧实现直接 createSphere() 重建几何体，会把用户做好的作品打回一团泥。
     updateOriginalClaySize(size) {
-        console.log('SculptEngine.updateOriginalClaySize', size);
         if (this.originalClaySize === size) return;
-        this.originalClaySize = size;
-        if (this.clayMesh) {
-            this.wheelGroup.remove(this.clayMesh);
-            if (this.clayMesh.geometry) this.clayMesh.geometry.dispose();
+        if (!this.clayMesh || !this.vertices || !this.vertices.length) {
+            // 还没有陶器时，仅记录尺寸，等 createSphere 时用
+            this.originalClaySize = size;
+            return;
         }
-        this.createSphere();
+        const scale = size / this.originalClaySize;
+        this.originalClaySize = size;
+        // 当前形状 + 重置基准一起缩放，保证以后"重置"回到同尺寸
+        for (let i = 0; i < this.vertices.length; i++) {
+            this.vertices[i].multiplyScalar(scale);
+            if (this.originalPositions && this.originalPositions[i]) {
+                this.originalPositions[i].multiplyScalar(scale);
+            }
+        }
+        this.updateGeometry();
+        // 缩放后重新让陶器底部贴合转盘表面（y=0.24），否则会浮起或陷入转盘
+        this.clayGeometry.computeBoundingBox();
+        if (this.clayGeometry.boundingBox) {
+            this.clayMesh.position.y = 0.24 - this.clayGeometry.boundingBox.min.y;
+        }
+        // 描金叠加层共享 geometry，顶点位移自动同步
         this.emit('clay:size_changed', { size });
     }
     

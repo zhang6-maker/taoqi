@@ -22,6 +22,7 @@
             <div class="panel-header">
                 <div class="app-title">🏺 陶艺工坊</div>
                 <div class="mode-indicator" id="modeIndicator">制作模式</div>
+                <button id="helpBtn" title="使用说明" style="margin-left:auto;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:8px;padding:4px 10px;cursor:pointer;font-size:13px;white-space:nowrap;">❓ 使用说明</button>
             </div>
             
             <div class="panel-content">
@@ -1108,7 +1109,8 @@
         // 加载状态管理
         const loadingState = {
             scriptsLoaded: 0,
-            totalScripts: 23,
+            totalScripts: 24,
+            done: false,
             updateProgress: function() {
                 this.scriptsLoaded++;
                 const progress = this.totalScripts > 0 ? (this.scriptsLoaded / this.totalScripts) * 100 : 0;
@@ -1119,7 +1121,8 @@
                 if (progressBar) progressBar.style.width = Math.min(progress, 100) + '%';
                 if (statusText) statusText.textContent = `加载中... ${Math.round(Math.min(progress, 100))}%`;
                 
-                if (this.scriptsLoaded >= this.totalScripts) {
+                if (this.scriptsLoaded >= this.totalScripts && !this.done) {
+                    this.done = true;
                     setTimeout(() => {
                         document.getElementById('loadingScreen').style.display = 'none';
                         document.getElementById('designApp').style.display = 'flex';
@@ -1198,6 +1201,46 @@
                 });
             });
         });
+    </script>
+
+    <!-- 使用说明弹窗（面向第一次使用的人） -->
+    <div id="helpModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10000;align-items:center;justify-content:center;padding:20px;">
+        <div style="background:#fff;color:#333;border-radius:14px;max-width:620px;width:100%;max-height:86vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.35);font-family:'Microsoft YaHei',sans-serif;">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid #eee;position:sticky;top:0;background:#fff;">
+                <div style="font-size:20px;font-weight:bold;">🏺 陶艺工坊 · 使用说明</div>
+                <button id="helpClose" style="background:none;border:none;font-size:24px;cursor:pointer;color:#666;line-height:1;">×</button>
+            </div>
+            <div style="padding:18px 22px;line-height:1.8;font-size:14px;">
+                <p style="margin:0 0 12px;color:#666;">欢迎！这是一个浏览器里的 3D 陶艺工作台。按下面顺序玩一遍就上手了：</p>
+                <ol style="margin:0;padding-left:22px;">
+                    <li><b>做形状</b>：左侧「拉坯工具」选形状（碗/瓶/杯/罐）点「开始拉坯」；用「手指 / 拇指」在陶器上按住拖动可直接捏形，「平滑」可抹平。</li>
+                    <li><b>上釉色</b>：点「🎨 开启釉色涂抹」，选好颜色和笔刷大小/硬度，在陶器上拖动涂色；「画笔设置」可调笔刷。</li>
+                    <li><b>加装饰</b>：可加泥料、把手；「花纹装饰」里选纹样盖章或弹窗排列；「浮雕/阴刻」点「开启压印」后鼠标移动预览、点击压上，可调大小/材质/排列。</li>
+                    <li><b>烧制</b>：点右上「切换到烧制模式」，选整体釉色和目标温度，点「🔥 开始烧制」，等待升温→保温→冷却完成。</li>
+                    <li><b>导出</b>：完成后在「保存导出」里选格式下载模型。</li>
+                </ol>
+                <div style="margin-top:16px;background:#f5f7ff;border-left:4px solid #667eea;padding:10px 14px;border-radius:6px;">
+                    <b>小提示</b>：鼠标左键拖动旋转视角、滚轮缩放；右键拖动也可转动视角。想重来可用「作品已重置」相关按钮。所有操作都能在左侧面板找到对应入口。
+                </div>
+            </div>
+            <div style="padding:14px 22px;border-top:1px solid #eee;text-align:right;">
+                <button id="helpOk" style="background:#667eea;color:#fff;border:none;border-radius:8px;padding:9px 22px;cursor:pointer;font-size:14px;">知道了，开始体验</button>
+            </div>
+        </div>
+    </div>
+    <script>
+        (function () {
+            var btn = document.getElementById('helpBtn');
+            var modal = document.getElementById('helpModal');
+            function open() { if (modal) modal.style.display = 'flex'; }
+            function close() { if (modal) modal.style.display = 'none'; }
+            if (btn) btn.addEventListener('click', open);
+            var c = document.getElementById('helpClose'), ok = document.getElementById('helpOk');
+            if (c) c.addEventListener('click', close);
+            if (ok) ok.addEventListener('click', close);
+            if (modal) modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
+            document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+        })();
     </script>
 </body>
 </html>

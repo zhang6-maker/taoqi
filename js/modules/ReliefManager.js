@@ -96,7 +96,8 @@
             this._bumpCanvas = document.createElement('canvas');
             this._bumpCanvas.width = BUMP_SIZE;
             this._bumpCanvas.height = BUMP_SIZE;
-            this._bumpCtx = this._bumpCanvas.getContext('2d');
+            // 快照/撤销/预览频繁 getImageData，声明 willReadFrequently 走 CPU 后端避免性能警告
+            this._bumpCtx = this._bumpCanvas.getContext('2d', { willReadFrequently: true });
             this._bumpCtx.fillStyle = '#808080'; // 中灰 = 无凹凸
             this._bumpCtx.fillRect(0, 0, BUMP_SIZE, BUMP_SIZE);
             this._bumpTexture = new THREE.CanvasTexture(this._bumpCanvas);
@@ -122,7 +123,7 @@
         if (!layer) {
             var canvas = document.createElement('canvas');
             canvas.width = BUMP_SIZE; canvas.height = BUMP_SIZE;
-            var ctx = canvas.getContext('2d');
+            var ctx = canvas.getContext('2d', { willReadFrequently: true });
             ctx.fillStyle = '#000000'; // 黑底 = 透明（不显示）
             ctx.fillRect(0, 0, BUMP_SIZE, BUMP_SIZE);
             var texture = new THREE.CanvasTexture(canvas);
