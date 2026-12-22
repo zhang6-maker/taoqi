@@ -5544,6 +5544,14 @@ class SculptEngine extends EventEmitter {
     
     startFiringProgram(stages) {
         if (!this.clayMesh || !this.clayMaterial || !Array.isArray(stages) || stages.length === 0) return;
+
+        // 本次烧制是否有画笔涂色：有则烧制过程中保留顶点色，不被逐帧效果冲淡
+        this._hasBrushPaintForFire = false;
+        if (this.glazeThickness) {
+            for (let p = 0; p < this.glazeThickness.length; p++) {
+                if (this.glazeThickness[p] > 0.01) { this._hasBrushPaintForFire = true; break; }
+            }
+        }
         
         const tickMs = 100;
         const totalMs = stages.reduce((sum, s) => sum + Math.max(1, s.durationSec) * 1000, 0);
@@ -5883,6 +5891,11 @@ class SculptEngine extends EventEmitter {
             const thickness = this.glazeThickness[i];
             
             if (thickness > 0.01) {
+                // 画笔涂的实心釉色：烧制过程中不动顶点色。此函数每帧调用，
+                // 若累积 brightnessBoost 会把纯红 [1,0,0] 逐帧冲成粉色 [1,0.75,0.75]，
+                // 冰裂函数也会继续压暗——画笔色交给 applyFinalGlazeEffect 一次性处理。
+                if (this._hasBrushPaintForFire) continue;
+
                 const originalR = this.vertexColors[i * 3];
                 const originalG = this.vertexColors[i * 3 + 1];
                 const originalB = this.vertexColors[i * 3 + 2];
@@ -5927,6 +5940,8 @@ class SculptEngine extends EventEmitter {
             const thickness = this.glazeThickness[i];
             
             if (thickness > 0.3 && crackleProgress > 0) {
+                // 画笔涂色区不做冰裂压暗，保留用户选的实心釉色
+                if (this._hasBrushPaintForFire) continue;
                 const crackleIntensity = (thickness - 0.3) * 2 * crackleProgress * tempFactor;
                 
                 let r = colorAttribute.getX(i);
@@ -5999,6 +6014,12 @@ class SculptEngine extends EventEmitter {
         
         // 透明釉特殊处理：胎土颜色完全渗透
         const isTransparent = this.isTransparentGlaze || this.glazeOpacity < 0.2;
+
+        // 是否有画笔涂色：画笔色是用户明确选的釉色，烧制时要保留，不能被胎土色冲淡
+        let hasBrushPaint = false;
+        for (let p = 0; p < this.glazeThickness.length; p++) {
+            if (this.glazeThickness[p] > 0.01) { hasBrushPaint = true; break; }
+        }
         
         for (let i = 0; i < this.vertices.length; i++) {
             const thickness = this.glazeThickness[i];
@@ -6134,6 +6155,14 @@ class SculptEngine extends EventEmitter {
                     finalG = originalG * (1 - clayInfluence * 0.5) + clayColor.g * clayInfluence * 0.5;
                     finalB = originalB * (1 - clayInfluence * 0.5) + clayColor.b * clayInfluence * 0.5;
                 }
+
+                // 画笔涂的釉色是用户明确选的实心色：烧制保留原色，不被胎土色冲淡成脏色。
+                // 否则红色 [1,0,0] 会被混成 [0.79,0.52,0.49] 粉褐——用户看到的就是"烧不出来"。
+                if (hasBrushPaint) {
+                    finalR = originalR;
+                    finalG = originalG;
+                    finalB = originalB;
+                }
                 
                 // 温度影响：高温下颜色更饱和
                 const saturationBoost = thicknessFactor * 0.3 * tempFactor;
@@ -6158,10 +6187,6 @@ class SculptEngine extends EventEmitter {
         // 画笔涂色后烧制：最终显示 = 材质色 × 顶点色。若材质色是陶土棕，会把画笔色乘暗
         // （和描金被乘暗同一类问题）。修法：有画笔涂色时，把整体釉色烘焙进未涂区域的顶点色，
         // 再把材质色设白，让显示完全由顶点色主导——涂过的地方显示画笔色，没涂的显示整体釉色。
-        let hasBrushPaint = false;
-        for (let i = 0; i < this.glazeThickness.length; i++) {
-            if (this.glazeThickness[i] > 0.01) { hasBrushPaint = true; break; }
-        }
         if (hasBrushPaint) {
             const overall = this.glazeColor || new THREE.Color(0xffffff);
             for (let i = 0; i < this.vertices.length; i++) {
