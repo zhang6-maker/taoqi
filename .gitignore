@@ -4,6 +4,8 @@ _*.py
 _*.fbx
 _tmp*
 _verify/
+_deploy/
+*.zip
 
 # 系统文件
 .DS_Store
