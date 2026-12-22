@@ -5299,20 +5299,21 @@ class SculptEngine extends EventEmitter {
         const brushRadius = this.brushSize;
         const brushHardness = this.brushHardness;
         const glazeColor = this.currentGlazeColor;
-        const thicknessIncrement = 0.05;
+        // 单次落笔要一笔染透：旧值 0.05 导致真实鼠标划过一笔厚度只有 ~0.047、
+        // 顶点色只从陶土底 0.545 混到 0.689，肉眼几乎看不出，烧制后白釉面积也小到看不见。
+        const thicknessIncrement = 0.35;
 
-        // 写字糊的根因：pointermove 每一帧都染，同一位置反复叠加 0.3 逐帧饱和 → 颜色向外扩散糊成一团。
-        // 修法①：落点节流——距上次落点太近就不染（同一笔不重复染同一片）。
+        // 落点节流防写字糊成一团，但阈值不能太大——0.3×半径会让一笔断点太多、染不透。
         if (this._lastGlazePoint) {
             const step = position.distanceTo(this._lastGlazePoint);
-            if (step < brushRadius * 0.3) return; // 移动不足 30% 笔刷半径，跳过
+            if (step < brushRadius * 0.15) return; // 移动不足 15% 笔刷半径，跳过
         }
         this._lastGlazePoint = position.clone();
 
-        // 修法②：硬度用连续指数（1→8），边缘随滑块平滑变化，不再三档跳变；
-        // 修法③：单次落笔 mixFactor 提高到 0.55，一笔到位，靠"去重"而非"重复涂抹"上色。
+        // 硬度用连续指数（1→8），边缘随滑块平滑变化；
+        // mixBase 0.9：一笔就把生釉态染到位（靠落点去重防糊，而非靠降低单次力度）。
         const exponent = 1 + brushHardness * 7;
-        const mixBase = 0.55;
+        const mixBase = 0.9;
 
         let affectedVertices = 0;
 
@@ -6295,13 +6296,20 @@ class SculptEngine extends EventEmitter {
             }
             colorAttribute.needsUpdate = true;
             this.clayMaterial.color.set(0xffffff);
-        } else if (isTransparent) {
-            // 透明釉：透出陶土胎色，而不是烧制过程中被设成的浅白（用户看到"变白"）
-            if (this.baseClayColor) this.clayMaterial.color.copy(this.baseClayColor);
-        } else if (this.glazeColor) {
-            // 没用画笔画色、只选了整体釉色：烧制后应显示所选整体釉色，
-            // 而不是 ramp 阶段被陶土棕冲淡的灰绿（用户看到"选了绿却发白/发灰"）。
-            this.clayMaterial.color.copy(this.glazeColor);
+        } else {
+            // 没用画笔涂色：上釉模式可能把未涂区顶点色压成了陶土色(<1)，
+            // 烧制后由材质色承载整体釉色/胎色，顶点色必须恢复白 1.0，否则会相乘发暗。
+            for (let i = 0; i < this.vertexColors.length; i++) this.vertexColors[i] = 1.0;
+            for (let i = 0; i < this.vertices.length; i++) colorAttribute.setXYZ(i, 1.0, 1.0, 1.0);
+            colorAttribute.needsUpdate = true;
+            if (isTransparent) {
+                // 透明釉：透出陶土胎色，而不是烧制过程中被设成的浅白（用户看到"变白"）
+                if (this.baseClayColor) this.clayMaterial.color.copy(this.baseClayColor);
+            } else if (this.glazeColor) {
+                // 没用画笔画色、只选了整体釉色：烧制后应显示所选整体釉色，
+                // 而不是 ramp 阶段被陶土棕冲淡的灰绿（用户看到"选了绿却发白/发灰"）。
+                this.clayMaterial.color.copy(this.glazeColor);
+            }
         }
         
         if (this.clayMaterial instanceof THREE.MeshPhysicalMaterial) {
