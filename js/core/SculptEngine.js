@@ -350,6 +350,37 @@ class SculptEngine extends EventEmitter {
         this.canvas.addEventListener('mouseup', (e) => this.onMouseUp(e));
         this.canvas.addEventListener('wheel', (e) => this.onWheel(e));
         window.addEventListener('resize', () => this.onWindowResize());
+        this._setupTouchBridge();
+    }
+
+    // 手机端触控桥接：把单指 touch 事件合成 MouseEvent 派发到 canvas，
+    // 让主引擎与 UIManager 现有的 mousedown/mousemove/mouseup 监听全部自动生效（旁路，不改业务逻辑）。
+    // 双指（缩放/旋转）跳过合成，避免误触发涂色/塑形。
+    _setupTouchBridge() {
+        const canvas = this.canvas;
+        const emit = (type, touch) => {
+            const evt = new MouseEvent(type, {
+                bubbles: true, cancelable: true,
+                clientX: touch.clientX, clientY: touch.clientY,
+                button: 0, buttons: type === 'mouseup' ? 0 : 1,
+                shiftKey: false, ctrlKey: false, altKey: false, metaKey: false
+            });
+            const target = type === 'mouseup' ? window : canvas;
+            target.dispatchEvent(evt);
+        };
+        const onTouch = (e, type) => {
+            if (e.touches.length > 1) { // 多指手势：放行给浏览器缩放，不合成鼠标
+                return;
+            }
+            const t = e.touches[0] || e.changedTouches[0];
+            if (!t) return;
+            e.preventDefault(); // 禁止滚动/下拉刷新/双击缩放抢走操作
+            emit(type, t);
+        };
+        canvas.addEventListener('touchstart', (e) => onTouch(e, 'mousedown'), { passive: false });
+        canvas.addEventListener('touchmove', (e) => onTouch(e, 'mousemove'), { passive: false });
+        canvas.addEventListener('touchend', (e) => onTouch(e, 'mouseup'), { passive: false });
+        canvas.addEventListener('touchcancel', (e) => onTouch(e, 'mouseup'), { passive: false });
     }
     
     updateCameraPosition() {

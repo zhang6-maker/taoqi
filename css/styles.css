@@ -698,3 +698,82 @@ body.firing-mode #saveExportSection .select-control option {
     font-weight: bold;
     color: #D2691E;
 }
+
+/* ============ 手机端响应式（窄屏 <=768px）============ */
+/* 桌面端完全不受影响；窄屏改纵向布局，画布在上占满，控制面板变底部可折叠抽屉 */
+.mobile-only { display: none !important; }
+
+@media (max-width: 768px) {
+    .design-app {
+        flex-direction: column;
+        height: 100vh;
+        height: 100dvh;
+    }
+    /* 画布在上，占满除顶部工具条外的空间 */
+    .canvas-area {
+        order: 1;
+        flex: 1 1 auto;
+        min-height: 0;
+        width: 100% !important;
+    }
+    /* 控制面板在下，默认收起为一条工具条，展开后最高 55vh */
+    .control-panel {
+        order: 2;
+        width: 100% !important;
+        flex: 0 0 auto;
+        max-height: 55vh;
+        border-right: none;
+        border-top: 1px solid rgba(0, 0, 0, 0.15);
+        box-shadow: 0 -2px 16px rgba(0, 0, 0, 0.15);
+        transition: max-height 0.2s ease;
+    }
+    body.mobile-panel-collapsed .control-panel {
+        max-height: 60px; /* 只露 header 一条 */
+    }
+    body.mobile-panel-collapsed .control-panel .panel-content {
+        display: none;
+    }
+    .panel-header {
+        padding: 10px 14px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 56px;
+    }
+    .app-title {
+        font-size: 16px;
+        margin-bottom: 0;
+        white-space: nowrap;
+    }
+    .mode-indicator {
+        font-size: 11px;
+    }
+    .panel-content {
+        padding: 0 14px 16px 14px;
+        -webkit-overflow-scrolling: touch;
+    }
+    .mobile-only { display: inline-flex !important; }
+    #mobilePanelToggle {
+        background: rgba(255, 255, 255, 0.2);
+        border: 1px solid rgba(255, 255, 255, 0.35);
+        color: #fff;
+        border-radius: 8px;
+        padding: 5px 10px;
+        cursor: pointer;
+        font-size: 13px;
+        white-space: nowrap;
+    }
+    /* 触屏画布：禁止浏览器默认滚动/缩放手势抢走操作 */
+    #designCanvas { touch-action: none; }
+    /* 弹窗在窄屏下不超出屏幕 */
+    #reliefPanel, #addPatternPanel {
+        right: 8px !important;
+        left: 8px !important;
+        width: auto !important;
+        max-width: none !important;
+    }
+    #addClayPanel, #addHandlePanel, #addDecorationPanel {
+        max-width: 92vw;
+        min-width: 0 !important;
+    }
+}

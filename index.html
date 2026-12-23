@@ -22,6 +22,7 @@
             <div class="panel-header">
                 <div class="app-title">🏺 陶艺工坊</div>
                 <div class="mode-indicator" id="modeIndicator">制作模式</div>
+                <button id="mobilePanelToggle" class="mobile-only" title="展开/收起工具面板">☰ 工具</button>
                 <button id="helpBtn" title="使用说明" style="margin-left:auto;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:8px;padding:4px 10px;cursor:pointer;font-size:13px;white-space:nowrap;">❓ 使用说明</button>
             </div>
             
@@ -1197,6 +1198,23 @@
                         window.engine = new SculptEngine(canvas);
                         window.uiManager = new UIManager(window.engine);
                         window.engine.start();
+                        // 手机端：窄屏默认收起工具面板（画布优先占满），点按钮展开/收起
+                        (function () {
+                            var isMobile = window.innerWidth <= 768;
+                            var toggle = document.getElementById('mobilePanelToggle');
+                            var setCollapsed = function (c) {
+                                document.body.classList.toggle('mobile-panel-collapsed', c);
+                                if (toggle) toggle.textContent = c ? '☰ 工具' : '✕ 收起';
+                                // 面板高度变化后重算 canvas 尺寸
+                                setTimeout(function () {
+                                    if (window.engine && window.engine.onWindowResize) window.engine.onWindowResize();
+                                }, 220);
+                            };
+                            if (isMobile) setCollapsed(true);
+                            if (toggle) toggle.addEventListener('click', function () {
+                                setCollapsed(!document.body.classList.contains('mobile-panel-collapsed'));
+                            });
+                        })();
                         loadingState.updateProgress();
                     } catch (error) {
                         console.error('初始化失败:', error);
